@@ -11,6 +11,7 @@ node_modules/
 *.bin
 data/
 results/
+LoCod/
 
 # generated output directories
 output_*/
