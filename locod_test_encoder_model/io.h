@@ -7,10 +7,12 @@
  *     memcpy(accel_mem, param_ptr, sizeof(*param_ptr))
  * so these structs are the exact bytes that cross into the FPGA.
  * Therefore:
- *   - no pointers inside them
  *   - fixed-size arrays only, static size
  *   - float / int32_t only, never int/long/size_t (4 vs 8 bytes)
  *   - identical layout on CPU and in the generated hardware
+ *   - the addresses at the end of param_encoder are plain 32-bit values
+ *     (physical addresses in the PL-visible DDR window), never host pointers:
+ *     the hardware reads them as ordinary words and dereferences them itself.
  * ------------------------------------------------------------------------ */
 #ifndef IO_H
 #define IO_H
@@ -22,16 +24,64 @@
 
 struct param_encoder {
     float in[ENC_IN_SIZE];
+
+    /* Byte offsets from the start of this struct to the weight blob and to
+     * the activation workspace. Deliberately uint32_t, not pointers: the
+     * layout must be identical on the 32-bit CPU and inside the HLS model,
+     * and the accelerator derives the addresses itself as param + offset.
+     * The host places both buffers at exactly these offsets. */
+    uint32_t w_off;       /* weight blob, W_TOTAL_FLOATS floats */
+    uint32_t ws_off;      /* workspace, WS_SIZE bytes           */
 };
+
+/* Buffer placement relative to the struct. Weights sit 1 MB in, the
+ * workspace at 16 MB, so on the board (param at 0x10000000) they land at
+ * 0x10100000 and 0x11000000 - both inside the PL-visible DDR window. */
+#define PL_W_OFFSET   0x00100000u
+#define PL_WS_OFFSET  0x01000000u
 
 struct result_encoder {
     float out[ENC_OUT_SIZE];
 };
 
+/* Activation workspace size, shared by host and accelerator. */
+#define WS_SIZE 6213632u
+
+/* Weight-blob layout in floats, following the order of the arrays in
+ * params.h. Host and hardware must agree; accel.c asserts the sizes at
+ * compile time when params.h is available. */
+#define W_OFF_g_a_0_bias_output_0                    0
+#define W_OFF_g_a_0_weight_output_0                192
+#define W_OFF_g_a_2_bias_output_0                14592
+#define W_OFF_g_a_2_weight_output_0              14784
+#define W_OFF_g_a_4_bias_output_0               936384
+#define W_OFF_g_a_4_weight_output_0             936576
+#define W_OFF_g_a_6_bias_output_0              1858176
+#define W_OFF_g_a_6_weight_output_0            1858496
+#define W_OFF_g_a_g_a_1_beta_reparam_Sub_output_0 3394496
+#define W_OFF_g_a_g_a_1_Constant_3_output_0       3394688
+#define W_OFF_g_a_g_a_1_Constant_4_output_0       3394689
+#define W_OFF_g_a_g_a_1_Reshape_output_0          3394690
+#define W_OFF_g_a_g_a_3_beta_reparam_Sub_output_0 3431554
+#define W_OFF_g_a_g_a_3_Constant_3_output_0       3431746
+#define W_OFF_g_a_g_a_3_Constant_4_output_0       3431747
+#define W_OFF_g_a_g_a_3_Reshape_output_0          3431748
+#define W_OFF_g_a_g_a_5_beta_reparam_Sub_output_0 3468612
+#define W_OFF_g_a_g_a_5_Constant_3_output_0       3468804
+#define W_OFF_g_a_g_a_5_Constant_4_output_0       3468805
+#define W_OFF_g_a_g_a_5_Reshape_output_0          3468806
+#define W_TOTAL_FLOATS                          3505670
+
 /* Accelerator entry point. Declared in the shared header so main.c and
  * accel.c always agree on the prototype LoCod requires:
- *   void, exactly two struct pointers, no pointers inside the structs. */
+ *   void, exactly two struct pointers. */
 void forward(struct param_encoder *param, struct result_encoder *result);
+
+#ifndef LOCOD_FPGA
+/* Host side only: copy every weight array from .rodata into the flat blob
+ * that the accelerator will read over AXI. */
+void aidge_load_weights(float *dst);
+#endif
 
 #ifndef LOCOD_FPGA
 /* Golden test vector: the same data the reference bin/run_export consumes.

@@ -11,25 +11,28 @@
  * Exactly four changes, all mechanical:
  *   1. signature : void model_forward(const float*, float**)
  *               -> void forward(struct param_encoder*, struct result_encoder*)
- *   2. mem[]     : renamed ws[] (activation workspace), still file-scope
+ *   2. mem[]     : renamed ws (activation workspace), now a pointer into
+ *                  DDR supplied by the host (param->ws_off)
  *   3. input     : g_a_g_a_0_Conv_input_0 now aliases param->in
  *   4. output    : *out_ptr = ...  ->  memcpy(result->out, ...)
  *   5. sqrt()    : replaced by sqrt_fp32(), see below (Bambu has no sqrt FU)
+ *   6. weights   : the params.h arrays are no longer compiled into the
+ *                  design; they are streamed from DDR via param->w_off
+ *                  (see aidge_load_weights at the end of this file)
  * Everything else is untouched. Note that change 5 means the result is no
  * longer bit-identical to the reference executable, only numerical: the
  * deviation is <= 2 ulp per square root (~1e-7 relative), measured by diff.
  *
  * --------------------------------------------------------------------------
- * WHAT WILL BLOCK SYNTHESIS (read before running without --no-hard)
+ * MEMORY MODEL (what makes synthesis possible)
  * --------------------------------------------------------------------------
- *  - ws[] is 6,213,632 bytes of on-chip working memory. An Ultra96 has
- *    ~4.5 MB of BRAM in total. Bambu will not fit this.
- *  - params.h holds ~14 MB of weights. Baked into the bitstream they must
- *    live in BRAM/ROM -> impossible. They would have to stream from DDR
- *    (see LoCod demo/bram_to_ddr) instead of being static const.
- *  - pow() only survives because its exponent is the literal 2.0 (Constant_3
- *    is a 1-element array holding 2.0), so it folds to x*x before reaching
- *    the IR. A genuine runtime pow/powf/exp/log has no FU either.
+ *  - Weights (~14.02 MB) and activation workspace (6.2 MB) do NOT live in
+ *    BRAM and are NOT baked into the bitstream. The host copies both into
+ *    the PL-visible DDR window and the accelerator streams them over AXI
+ *    through the master memory controller (see top_template.vhd).
+ *  - pow() is gone: the model only ever raises to the constant 2.0, so the
+ *    three Pow blocks are plain squares (x*x). A runtime exponent would have
+ *    no functional unit.
  *  - sqrt() has no usable FU, hence sqrt_fp32() below.
  *  - Nested loops in this order (192 outputs x 192 inputs x 5 x 5) produce
  *    an enormous datapath; expect many hours in Bambu.
@@ -44,11 +47,13 @@
 #include <math.h>
 
 #include "io.h"
-#include "params.h"
 
-/* Activation workspace. Same size and same offsets as the original mem[]. */
-#define WS_SIZE 6213632u
-static unsigned char ws[WS_SIZE];
+/* params.h holds the actual numbers and is only needed on the host build:
+ * the HLS build would preprocess 183 MB of constants for nothing, and the
+ * arrays must not exist as statics in the generated design any more. */
+#ifndef LOCOD_FPGA
+#include "params.h"
+#endif
 
 /* --- sqrt_fp32 begin ----------------------------------------------------
  * Why this exists: PandA 0.9.8 declares fp_sqrt_FU / fp_sqrtf_FU but never
@@ -98,9 +103,34 @@ static float sqrt_fp32(float x)
 
 void forward(struct param_encoder *param, struct result_encoder *result)
 {
-    /* input now lives in the struct LoCod DMA'd in */
+    /* Input, weights and workspace all reach the accelerator through param.
+     * The two offsets are relative to the struct, so the hardware derives
+     * the real addresses itself (param + offset) from wherever the host
+     * placed the buffers. The local names below keep the generated code
+     * underneath untouched. */
     const float *g_a_g_a_0_Conv_input_0 = param->in;
-    
+
+    unsigned char *ws = (unsigned char *) ((char *) param + param->ws_off);
+    const float *W    = (const float *)  ((char *) param + param->w_off);
+
+    const float *g_a_0_bias_output_0            = W + W_OFF_g_a_0_bias_output_0;
+    const float *g_a_0_weight_output_0          = W + W_OFF_g_a_0_weight_output_0;
+    const float *g_a_2_bias_output_0            = W + W_OFF_g_a_2_bias_output_0;
+    const float *g_a_2_weight_output_0          = W + W_OFF_g_a_2_weight_output_0;
+    const float *g_a_4_bias_output_0            = W + W_OFF_g_a_4_bias_output_0;
+    const float *g_a_4_weight_output_0          = W + W_OFF_g_a_4_weight_output_0;
+    const float *g_a_6_bias_output_0            = W + W_OFF_g_a_6_bias_output_0;
+    const float *g_a_6_weight_output_0          = W + W_OFF_g_a_6_weight_output_0;
+    const float *g_a_g_a_1_beta_reparam_Sub_output_0 = W + W_OFF_g_a_g_a_1_beta_reparam_Sub_output_0;
+    const float *g_a_g_a_1_Constant_4_output_0  = W + W_OFF_g_a_g_a_1_Constant_4_output_0;
+    const float *g_a_g_a_1_Reshape_output_0     = W + W_OFF_g_a_g_a_1_Reshape_output_0;
+    const float *g_a_g_a_3_beta_reparam_Sub_output_0 = W + W_OFF_g_a_g_a_3_beta_reparam_Sub_output_0;
+    const float *g_a_g_a_3_Constant_4_output_0  = W + W_OFF_g_a_g_a_3_Constant_4_output_0;
+    const float *g_a_g_a_3_Reshape_output_0     = W + W_OFF_g_a_g_a_3_Reshape_output_0;
+    const float *g_a_g_a_5_beta_reparam_Sub_output_0 = W + W_OFF_g_a_g_a_5_beta_reparam_Sub_output_0;
+    const float *g_a_g_a_5_Constant_4_output_0  = W + W_OFF_g_a_g_a_5_Constant_4_output_0;
+    const float *g_a_g_a_5_Reshape_output_0     = W + W_OFF_g_a_g_a_5_Reshape_output_0;
+
     // g_a_g_a_0_Conv
     float *g_a_g_a_0_Conv_output_0 = (float*) (ws + 0);
     {
@@ -167,17 +197,11 @@ void forward(struct param_encoder *param, struct result_encoder *result)
         // - Input g_a_g_a_0_Conv_output_0[1,192,32,32] (broadcast from [1,192,32,32]) (var: g_a_g_a_0_Conv_output_0[196608])
         // - Input g_a_g_a_1_Constant_3_output_0[1] (broadcast from [1]) (var: g_a_g_a_1_Constant_3_output_0[1])
         // - Output g_a_g_a_1_Pow_output_0[1,192,32,32] (var: g_a_g_a_1_Pow_output_0[196608])
-        for (size_t i = 0; i < 196608; ++i) {
-            // Compute corresponding index in input 0 and input 1
-
-            size_t ib = 0;
-            
-            ib = 0;
-        
-
-
-            g_a_g_a_1_Pow_output_0[i] = pow(g_a_g_a_0_Conv_output_0[i], g_a_g_a_1_Constant_3_output_0[ib]);
-        }
+        // Element-wise square. The model's exponent is the constant 2.0
+        // (g_a_g_a_1_Constant_3_output_0) and Bambu has no functional unit
+        // for pow() with a runtime exponent, so square directly.
+        for (size_t i = 0; i < 196608; ++i)
+            g_a_g_a_1_Pow_output_0[i] = g_a_g_a_0_Conv_output_0[i] * g_a_g_a_0_Conv_output_0[i];
     }
 
 
@@ -382,17 +406,9 @@ void forward(struct param_encoder *param, struct result_encoder *result)
         // - Input g_a_g_a_2_Conv_output_0[1,192,16,16] (broadcast from [1,192,16,16]) (var: g_a_g_a_2_Conv_output_0[49152])
         // - Input g_a_g_a_3_Constant_3_output_0[1] (broadcast from [1]) (var: g_a_g_a_3_Constant_3_output_0[1])
         // - Output g_a_g_a_3_Pow_output_0[1,192,16,16] (var: g_a_g_a_3_Pow_output_0[49152])
-        for (size_t i = 0; i < 49152; ++i) {
-            // Compute corresponding index in input 0 and input 1
-
-            size_t ib = 0;
-            
-            ib = 0;
-        
-
-
-            g_a_g_a_3_Pow_output_0[i] = pow(g_a_g_a_2_Conv_output_0[i], g_a_g_a_3_Constant_3_output_0[ib]);
-        }
+        // Element-wise square (exponent 2.0), see g_a_g_a_1_Pow above.
+        for (size_t i = 0; i < 49152; ++i)
+            g_a_g_a_3_Pow_output_0[i] = g_a_g_a_2_Conv_output_0[i] * g_a_g_a_2_Conv_output_0[i];
     }
 
 
@@ -597,17 +613,9 @@ void forward(struct param_encoder *param, struct result_encoder *result)
         // - Input g_a_g_a_4_Conv_output_0[1,192,8,8] (broadcast from [1,192,8,8]) (var: g_a_g_a_4_Conv_output_0[12288])
         // - Input g_a_g_a_5_Constant_3_output_0[1] (broadcast from [1]) (var: g_a_g_a_5_Constant_3_output_0[1])
         // - Output g_a_g_a_5_Pow_output_0[1,192,8,8] (var: g_a_g_a_5_Pow_output_0[12288])
-        for (size_t i = 0; i < 12288; ++i) {
-            // Compute corresponding index in input 0 and input 1
-
-            size_t ib = 0;
-            
-            ib = 0;
-        
-
-
-            g_a_g_a_5_Pow_output_0[i] = pow(g_a_g_a_4_Conv_output_0[i], g_a_g_a_5_Constant_3_output_0[ib]);
-        }
+        // Element-wise square (exponent 2.0), see g_a_g_a_1_Pow above.
+        for (size_t i = 0; i < 12288; ++i)
+            g_a_g_a_5_Pow_output_0[i] = g_a_g_a_4_Conv_output_0[i] * g_a_g_a_4_Conv_output_0[i];
     }
 
 
@@ -803,4 +811,54 @@ void forward(struct param_encoder *param, struct result_encoder *result)
 
     memcpy(result->out, g_a_g_a_6_Conv_output_0, sizeof(result->out));
 }
+
+#ifndef LOCOD_FPGA
+/* Host-only: flatten every weight/bias array from .rodata into the blob the
+ * accelerator reads over AXI. Sizes must match the W_OFF_* layout in io.h. */
+void aidge_load_weights(float *dst)
+{
+    memcpy(dst + W_OFF_g_a_0_bias_output_0, g_a_0_bias_output_0, 192 * 4);
+    memcpy(dst + W_OFF_g_a_0_weight_output_0, g_a_0_weight_output_0, 14400 * 4);
+    memcpy(dst + W_OFF_g_a_2_bias_output_0, g_a_2_bias_output_0, 192 * 4);
+    memcpy(dst + W_OFF_g_a_2_weight_output_0, g_a_2_weight_output_0, 921600 * 4);
+    memcpy(dst + W_OFF_g_a_4_bias_output_0, g_a_4_bias_output_0, 192 * 4);
+    memcpy(dst + W_OFF_g_a_4_weight_output_0, g_a_4_weight_output_0, 921600 * 4);
+    memcpy(dst + W_OFF_g_a_6_bias_output_0, g_a_6_bias_output_0, 320 * 4);
+    memcpy(dst + W_OFF_g_a_6_weight_output_0, g_a_6_weight_output_0, 1536000 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_1_beta_reparam_Sub_output_0,
+           g_a_g_a_1_beta_reparam_Sub_output_0, 192 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_1_Constant_3_output_0,
+           g_a_g_a_1_Constant_3_output_0, 1 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_1_Constant_4_output_0,
+           g_a_g_a_1_Constant_4_output_0, 1 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_1_Reshape_output_0,
+           g_a_g_a_1_Reshape_output_0, 36864 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_3_beta_reparam_Sub_output_0,
+           g_a_g_a_3_beta_reparam_Sub_output_0, 192 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_3_Constant_3_output_0,
+           g_a_g_a_3_Constant_3_output_0, 1 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_3_Constant_4_output_0,
+           g_a_g_a_3_Constant_4_output_0, 1 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_3_Reshape_output_0,
+           g_a_g_a_3_Reshape_output_0, 36864 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_5_beta_reparam_Sub_output_0,
+           g_a_g_a_5_beta_reparam_Sub_output_0, 192 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_5_Constant_3_output_0,
+           g_a_g_a_5_Constant_3_output_0, 1 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_5_Constant_4_output_0,
+           g_a_g_a_5_Constant_4_output_0, 1 * 4);
+    memcpy(dst + W_OFF_g_a_g_a_5_Reshape_output_0,
+           g_a_g_a_5_Reshape_output_0, 36864 * 4);
+
+    /* Layout guards: fail the build if params.h and io.h ever disagree. */
+    _Static_assert(sizeof(g_a_0_bias_output_0) == 192 * 4, "layout: g_a_0_bias");
+    _Static_assert(sizeof(g_a_0_weight_output_0) == 14400 * 4, "layout: g_a_0_weight");
+    _Static_assert(sizeof(g_a_2_weight_output_0) == 921600 * 4, "layout: g_a_2_weight");
+    _Static_assert(sizeof(g_a_4_weight_output_0) == 921600 * 4, "layout: g_a_4_weight");
+    _Static_assert(sizeof(g_a_6_bias_output_0) == 320 * 4, "layout: g_a_6_bias");
+    _Static_assert(sizeof(g_a_6_weight_output_0) == 1536000 * 4, "layout: g_a_6_weight");
+    _Static_assert(sizeof(g_a_g_a_1_Reshape_output_0) == 36864 * 4, "layout: reshape");
+    _Static_assert(sizeof(g_a_g_a_5_Reshape_output_0) == 36864 * 4, "layout: reshape");
+}
+#endif /* LOCOD_FPGA */
 

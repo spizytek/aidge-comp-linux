@@ -25,6 +25,8 @@
 
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
+#include <time.h>
 
 #ifndef LOCOD_FPGA
 /* Inside a locod.sh build, locod.h is copied into the flat build directory
@@ -33,36 +35,102 @@
  * software shim and this becomes an ordinary CPU program. */
 #  if defined(__has_include) && __has_include("locod.h")
 #    include "locod.h"
+#    define LOCOD_HW_BUILD 1
 #  else
 #    include "locod_host.h"
+#    define LOCOD_HW_BUILD 0
 #  endif
 #endif
 
 #include "io.h"
 
+#if LOCOD_HW_BUILD
+/* The weights and the activation workspace live at fixed offsets after the
+ * struct inside the PL-visible DDR window (see PL_W_OFFSET / PL_WS_OFFSET in
+ * io.h), so the hardware can stream them over AXI. Those offsets place them
+ * past the param/result buffers that locod-core maps at DMA_BASE_ADDR
+ * (= 0x10000000 on PYNQ-Z2). */
+#  include <fcntl.h>
+#  include <sys/mman.h>
+#  include <unistd.h>
+
+#  ifndef DMA_BASE_ADDR
+#    define DMA_BASE_ADDR 0x10000000u
+#  endif
+#endif
+
 #ifndef LOCOD_FPGA
 
 int main(void)
 {
-    /* static: 48 KB + 20 KB, keep them off the stack (the board's default
-     * pthread stack is only 8 MB and the DMA buffer must be plain memory) */
-    static struct param_encoder  p;
     static struct result_encoder r;
+
+    /* The weights are ~14 MB and the workspace 6.2 MB. On the board the
+     * driver copies the struct to DMA_BASE_ADDR and the two buffers are
+     * mapped separately at DMA_BASE_ADDR + PL_*_OFFSET. On the desktop we
+     * mirror that layout with one contiguous arena: struct at 0, weight blob
+     * at PL_W_OFFSET, workspace at PL_WS_OFFSET. */
+#if LOCOD_HW_BUILD
+    static struct param_encoder p_store;
+    struct param_encoder *p = &p_store;
+#else
+    static unsigned char arena[PL_WS_OFFSET + WS_SIZE];
+    struct param_encoder *p = (struct param_encoder *) arena;
+    memset(arena, 0, sizeof arena);     /* struct + workspace, before use  */
+#endif
+
+    struct timespec begin_fpga, end_fpga;	/* Clock timespecs */
+
 
     /* Load the golden test vector (identical to reference bin/run_export) */
     for (size_t i = 0; i < ENC_IN_SIZE; ++i)
-        p.in[i] = g_a_g_a_0_Conv_input_0[i];
+        p->in[i] = g_a_g_a_0_Conv_input_0[i];
+
+    /* Tell the accelerator where the buffers are (relative to the struct) */
+    p->w_off  = PL_W_OFFSET;
+    p->ws_off = PL_WS_OFFSET;
+
+#if LOCOD_HW_BUILD
+    {
+        int fd = open("/dev/mem", O_RDWR | O_SYNC);
+        if (fd < 0) { perror("open /dev/mem"); return 1; }
+
+        float *wmap = mmap(NULL, (size_t) W_TOTAL_FLOATS * 4,
+                           PROT_READ | PROT_WRITE, MAP_SHARED, fd,
+                           DMA_BASE_ADDR + PL_W_OFFSET);
+        unsigned char *wsmap = mmap(NULL, WS_SIZE, PROT_READ | PROT_WRITE,
+                                    MAP_SHARED, fd,
+                                    DMA_BASE_ADDR + PL_WS_OFFSET);
+        if (wmap == MAP_FAILED || wsmap == MAP_FAILED) {
+            perror("mmap PL buffers"); close(fd); return 1;
+        }
+
+        memset(wsmap, 0, WS_SIZE);      /* same zero-init as the old static */
+        aidge_load_weights(wmap);       /* 14.02 MB of weights             */
+
+        close(fd);                      /* mappings stay valid             */
+    }
+#else
+    aidge_load_weights((float *) (arena + PL_W_OFFSET));
+#endif
 
     /* One hardware accelerator will be instantiated at index 0 */
     init_locod(1);
 
     /* Fire-and-forget: copies param+result into accelerator memory and
      * starts accel 0. Does NOT block, does NOT return anything. */
-    FPGA(forward, &p, &r, 0);
+    //test 
+    for (size_t i = 0; i < ENC_OUT_SIZE; ++i) r.out[i] = 42.0f;   /* before FPGA(forward, &p, &r, 0); */
+    printf("before[0]=%f\n", r.out[0]);      // must print 42.0
+    clock_gettime(CLOCK_MONOTONIC, &begin_fpga);
+    FPGA(forward, p, &r, 0);
 
     /* Results are only valid after this returns */
     wait_accelerator(&r, 0);
-
+    clock_gettime(CLOCK_MONOTONIC, &end_fpga);
+    printf("after[0]=%f\n", r.out[0]);       // 0.0 ⇒ accelerator wrote zeros
+    
+    
     /* Same format as the reference executable, so the two outputs can be
      * diffed directly:  ./bin/run_export vs ./locod-cpu */
     for (size_t i = 0; i < ENC_OUT_SIZE; ++i)
@@ -70,6 +138,11 @@ int main(void)
     printf("\n");
 
     deinit_locod();
+
+        /* Print execution time */
+    printf("FPGA execution time : %f sec\n",
+        (double)(end_fpga.tv_nsec-begin_fpga.tv_nsec)/1000000000 + (double)(end_fpga.tv_sec-begin_fpga.tv_sec));
+
     return 0;
 }
 
