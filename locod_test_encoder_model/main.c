@@ -27,6 +27,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <math.h>
+
+#include "io.h"
+
+
 
 #ifndef LOCOD_FPGA
 /* Inside a locod.sh build, locod.h is copied into the flat build directory
@@ -40,9 +45,12 @@
 #    include "locod_host.h"
 #    define LOCOD_HW_BUILD 0
 #  endif
+
+#    include "packet_codec.h"
+
 #endif
 
-#include "io.h"
+
 
 #if LOCOD_HW_BUILD
 /* The weights and the activation workspace live at fixed offsets after the
@@ -61,9 +69,26 @@
 
 #ifndef LOCOD_FPGA
 
+
+static long long ts_ns(struct timespec a, struct timespec b)
+{
+    return (long long)(b.tv_sec - a.tv_sec) * 1000000000LL
+         + (long long)(b.tv_nsec - a.tv_nsec);
+}
+
+
+
 int main(void)
 {
+    static struct codec_in     cin;
+    static struct codec_packet cpkt;
+    static struct codec_out    cout;
+
+
     static struct result_encoder r;
+    const double pixels   = (double)ENC_IN_SIZE / 3.0;      /* 4096 = 64*64   */
+    const double raw_bytes = (double)ENC_IN_SIZE;           /* 12288          */
+
 
     /* The weights are ~14 MB and the workspace 6.2 MB. On the board the
      * driver copies the struct to DMA_BASE_ADDR and the two buffers are
@@ -79,7 +104,7 @@ int main(void)
     memset(arena, 0, sizeof arena);     /* struct + workspace, before use  */
 #endif
 
-    struct timespec begin_fpga, end_fpga;	/* Clock timespecs */
+    struct timespec begin_fpga, end_fpga, begin_cpu, end_cpu;	/* Clock timespecs */
 
 
     /* Load the golden test vector (identical to reference bin/run_export) */
@@ -130,6 +155,17 @@ int main(void)
     clock_gettime(CLOCK_MONOTONIC, &end_fpga);
     printf("after[0]=%f\n", r.out[0]);       // 0.0 ⇒ accelerator wrote zeros
     
+    //THe CPU code 
+    cin.latents = r.out;   
+    clock_gettime(CLOCK_MONOTONIC, &begin_cpu);
+    CPU(pack_latents, &cin, &cpkt);                 /* ← your macro, as requested */
+    clock_gettime(CLOCK_MONOTONIC, &end_cpu);
+
+
+
+    //So that we can save the latents
+    FILE *f = fopen("/tmp/latents.bin", "wb");      /* before the print loop */
+    FILE *pf = fopen("/tmp/compressed_latents.bin", "wb");
     
     /* Same format as the reference executable, so the two outputs can be
      * diffed directly:  ./bin/run_export vs ./locod-cpu */
@@ -137,11 +173,41 @@ int main(void)
         printf("%.10f ", r.out[i]);
     printf("\n");
 
+    if (f) {
+        fwrite(r.out, sizeof(float), ENC_OUT_SIZE, f);   /* one write, 20,480 B   */
+        fclose(f);
+    }
+
+
+    if (pf) {
+        fwrite(cpkt.data, 1, cpkt.len, pf);
+        fclose(pf);
+        printf("wrote /tmp/compressed_latents.bin (%zu B)\n", cpkt.len);
+    }
+
     deinit_locod();
 
         /* Print execution time */
     printf("FPGA execution time : %f sec\n",
         (double)(end_fpga.tv_nsec-begin_fpga.tv_nsec)/1000000000 + (double)(end_fpga.tv_sec-begin_fpga.tv_sec));
+
+    // printf("CPU execution time : %f sec\n",
+    //     (double)(begin_cpu.tv_nsec-begin_cpu.tv_nsec)/1000000000 + (double)(end_cpu.tv_sec-end_cpu.tv_sec));
+    
+    long long cpu_ns = ts_ns(begin_cpu, end_cpu);
+    printf("CPU execution time : %lld ns  (%.3f ms)\n", cpu_ns, cpu_ns / 1e6);
+
+
+
+    printf("packet: %zu B  (%.2f bpp, %.1f:1 vs raw)\n", cpkt.len, cpkt.len * 8.0 / pixels, raw_bytes / cpkt.len);
+    
+    
+    /* local sanity check: decode our own packet */
+    if (unpack_latents(&cpkt, &cout) != 0)
+        printf("unpack FAILED\n");
+    else
+        printf("unpack OK, q[0] = %d (vs round(y[0]) = %d)\n",
+               cout.q[0], (int)nearbyintf(r.out[0]));
 
     return 0;
 }
