@@ -66,8 +66,8 @@ MODEL_DIR    = BASE / "Model"
 DECODER_PATH = MODEL_DIR / "bmshj2018_q8_decoder.onnx" 
 
 IMAGE_PATH   = BASE / "DataSet" / "test" / "0300724_000.png"
-LATENTS_PATH = BASE / "FPGA_latents" / "model1_encoder" / "latents.bin"
-COMP_LATENTS_PATH = BASE / "FPGA_latents" / "model1_encoder" / "compressed_latents.bin"
+LATENTS_PATH = BASE / "FPGA_latents" / "model2_encoder" / "latents.bin"
+COMP_LATENTS_PATH = BASE / "FPGA_latents" / "model2_encoder" / "compressed_latents.bin"
 
 for p in (DECODER_PATH, IMAGE_PATH, LATENTS_PATH, COMP_LATENTS_PATH):
     if not p.exists():
@@ -143,7 +143,7 @@ ax[2].set_title(f"From compressed packet\n{len(pkt)} B ({len(pkt)*8/PIXELS:.2f} 
 ax[2].axis("off")
 
 plt.tight_layout()
-plt.savefig(ROOT / "comparison.png", dpi=150)
+plt.savefig(ROOT / "comparison_model2.png", dpi=150)
 plt.show()
 
 Image.fromarray((img_cmp.transpose(1, 2, 0) * 255).round().astype(np.uint8)).save(ROOT / "recon.png")

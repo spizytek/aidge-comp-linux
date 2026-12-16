@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 from PIL import Image
 
-import packet_codec as codec
+from packet_codec import *
 
 try:
     from skimage.metrics import structural_similarity as ssim
@@ -13,12 +13,14 @@ except ImportError:
 
 
 ROOT = Path(__file__).resolve().parent
-MODEL_DIR = ROOT / "Model"
-LATENTS_PATH = ROOT / "FPGA_latents" / "model1_encoder" / "latents.bin"   # the .bin, not the folder
-COMP_LATENTS_PATH = ROOT / "FPGA_latents" / "model1_encoder" / "compressed_latents.bin"   # the .bin, not the folder
+BASE = ROOT.parent 
+
+MODEL_DIR = BASE/ "Model"
+LATENTS_PATH = BASE / "FPGA_latents" / "model2_encoder" / "latents.bin"   # the .bin, not the folder
+COMP_LATENTS_PATH = BASE / "FPGA_latents" / "model2_encoder" / "compressed_latents.bin"   # the .bin, not the folder
 
 DECODER_PATH = MODEL_DIR / "bmshj2018_q8_decoder.onnx"                           # g_s, NOT the encoder
-IMAGE_PATH = ROOT / "DataSet" / "test" / "0300724_000.png"
+IMAGE_PATH = BASE / "DataSet" / "test" / "0300724_000.png"
 
 
 # 1. Load the ONNX decoder session (synthesis transform g_s)
@@ -71,9 +73,9 @@ Image.fromarray((recon_img.transpose(1, 2, 0) * 255).round().astype(np.uint8), "
     ROOT / "recon.png")
 
 
-pkt = open("packet.bin", "rb").read()
+pkt = open(COMP_LATENTS_PATH, "rb").read()
 q   = unpack_latents(pkt)          # (1,320,4,4) int32, CRC-checked
-x   = decoder.run(None, {decoder.get_inputs()[0].name: q.astype("float32")})[0]
+x   = decoder_session.run(None, {decoder_session.get_inputs()[0].name: q.astype("float32")})[0]
 
 
 # 6. Show side-by-side: original vs reconstructed
@@ -88,5 +90,5 @@ axes[1].set_title(f"FPGA latents -> g_s\n{metrics_text}")
 axes[1].axis("off")
 
 plt.tight_layout()
-plt.savefig(ROOT / "comparison.png", dpi=150)
+plt.savefig(ROOT / "comparison_model2.png", dpi=150)
 plt.show()
