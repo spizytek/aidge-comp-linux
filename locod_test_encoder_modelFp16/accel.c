@@ -1,24 +1,28 @@
 /* ==========================================================================
  * accel.c  --  fp16 factorized-prior encoder for LoCod (PYNQ-Z2)
  * ==========================================================================
- * Ported from output_acetone_fp16/export/dnn/src/forward.c (fp16 weights,
- * fp16 activations, fp32 accumulation).
+ * Tiled version: local input tiles are decoded to float in on-chip memory
+ * (BRAM under --memory-allocation-policy=LSS) and reused across output
+ * channels / spatial outputs. External DDR access remains 32-bit packed
+ * (two fp16 values per aligned uint32_t word; 16-bit scalar DDR accesses
+ * alias adjacent halves on this memory port).
  *
- * fp16 storage is raw IEEE-754 binary16 bits in uint16_t (fp16_t in io.h).
- * On the FPGA the external DDR port is 32-bit: 16-bit scalar accesses are
- * NOT reliable (observed as duplicated/aliased half words on PYNQ-Z2), so
- * every DDR access here is an aligned uint32_t word containing two fp16
- * values (little-endian: low half = even index). Workspace and weight
- * footprint stay 2 bytes/value (7,011,340 B weights, 3,106,816 B layout).
+ * Numerics are unchanged from the untiled fp16 port:
+ *   - weights/activations stored as IEEE-754 binary16 (uint16_t fp16_t)
+ *   - conv/GDN arithmetic in float32 with fp16 round-to-nearest-even on
+ *     every store
+ *   - pow(x,2) -> x*x; sqrt -> sqrt_fp32
+ *   - per-output accumulation order (i, h, w) preserved
  *
- * Everything stays 32-bit: uint32_t element indices, 32-bit shifts/masks,
- * software binary16<->float helpers (bit-exact vs GCC _Float16, tested on
- * all 65,536 halves + 5M random floats). No _Float16 needed.
- *
- * Numerics/loop order are identical to the generated fp16 code:
- *   - convs: fp16 operands promoted to float, fp32 sum, rounded to fp16
- *   - GDN elementwise: fp16 storage, float op, rounded to fp16
- *   - pow(x,2) -> x*x; sqrt -> sqrt_fp32 (Bambu has no pow/sqrt FU)
+ * Tiling (every local array kept below 32768 words so the BRAM address
+ * never uses ADDR15; larger arrays tripped Vivado DRC REQP-1962):
+ *   conv0  : whole padded input  3 x 68 x 68  floats (tile[13872])
+ *   GDN1   : spatial 8x8 tiles of 32x32 activation (patch 192 x 8 x 8)
+ *   conv2  : spatial 4x4 output tiles (16 tiles), padded patch 192 x 11 x 11 (23232)
+ *   GDN3   : spatial 8x8 tiles of 16x16 activation (patch 192 x 8 x 8 = 12288)
+ *   conv4  : spatial 4x4 output tiles (4 tiles), padded patch 192 x 11 x 11 (23232)
+ *   GDN5   : whole input 192 x 8 x 8 (12288)
+ *   conv6  : whole padded input 192 x 12 x 12 (27648 = tile max)
  * ========================================================================== */
 
 #include <stddef.h>
@@ -77,8 +81,8 @@ static inline fp16_t f32_to_f16(float f)
 
     if (abs >= 0x7f800000u) {
         if (abs > 0x7f800000u)
-            return (fp16_t)(sign | 0x7e00u);   /* quiet NaN */
-        return (fp16_t)(sign | 0x7c00u);       /* infinity  */
+            return (fp16_t)(sign | 0x7e00u);
+        return (fp16_t)(sign | 0x7c00u);
     }
     if (abs == 0u)
         return sign;
@@ -104,7 +108,7 @@ static inline fp16_t f32_to_f16(float f)
     }
 
     if (exp > 15)
-        return (fp16_t)(sign | 0x7c00u);       /* overflow */
+        return (fp16_t)(sign | 0x7c00u);
 
     {
         uint32_t mant = abs & 0x007fffffu;
@@ -156,7 +160,7 @@ static inline void wr_f32(uint32_t *base, uint32_t idx, float val)
 /* --- sqrt_fp32: same Newton iteration as the fp32 encoder port ---------- */
 #define SQRT_ITER 5
 
-static float sqrt_fp32(float x)
+static inline float sqrt_fp32(float x)
 {
     float y;
     float scale;
@@ -178,7 +182,7 @@ static float sqrt_fp32(float x)
     return r * scale;
 }
 
-/* --- elementwise GDN helpers (tensors are even-sized, word-aligned) ----- */
+/* --- elementwise GDN helpers on packed DDR workspace --------------------- */
 static inline void op_pow2(uint32_t *ws, uint32_t out_e, uint32_t in_e, uint32_t n)
 {
     uint32_t ob = out_e >> 1, ib = in_e >> 1;
@@ -237,47 +241,87 @@ static inline void op_mul(uint32_t *ws, uint32_t out_e,
     }
 }
 
-/* --- 5x5 stride-2 conv with padding=2, and 1x1 conv (padding=0) -------- */
-#define CONV2D(IN_BASE, OUT_BASE, W_WEIGHT, W_BIAS, CIN, COUT, HIN, WIN, \
-               HOUT, WOUT, STRIDE, KSIZE, PAD)                          \
-    do {                                                                \
-        for (uint32_t c = 0; c < (COUT); ++c) {                         \
-            float bias = rd_f32(W, (W_BIAS) + c);                       \
-            for (uint32_t m = 0; m < (HOUT); ++m) {                     \
-                for (uint32_t n = 0; n < (WOUT); ++n) {                 \
-                    float sum = bias;                                   \
-                    for (uint32_t i = 0; i < (CIN); ++i) {              \
-                        for (uint32_t h = 0; h < (KSIZE); ++h) {        \
-                            for (uint32_t w = 0; w < (KSIZE); ++w) {    \
-                                uint32_t ii = m * (STRIDE) + h;         \
-                                uint32_t jj = n * (STRIDE) + w;         \
-                                float in_val = 0.0f;                    \
-                                if (ii >= (PAD) && jj >= (PAD) &&       \
-                                    (ii - (PAD)) < (HIN) &&             \
-                                    (jj - (PAD)) < (WIN)) {             \
-                                    in_val = rd_f32(ws, (IN_BASE) +     \
-                                        ((i * (HIN) + (ii - (PAD))) *   \
-                                         (WIN) + (jj - (PAD))));        \
-                                }                                       \
-                                float wt = rd_f32(W, (W_WEIGHT) +       \
-                                    ((((c * (CIN) + i) * (KSIZE) + h) * \
-                                      (KSIZE)) + w));                   \
-                                sum += in_val * wt;                     \
-                            }                                           \
-                        }                                               \
-                    }                                                   \
-                    wr_f32(ws, (OUT_BASE) +                             \
-                        ((c * (HOUT) + m) * (WOUT) + n), sum);          \
-                }                                                       \
-            }                                                           \
-        }                                                               \
-    } while (0)
+/* --- tile load helpers (tile is a local BRAM-backed array) --------------- */
+#define LOAD_FULL(IN_BASE, CIN, HH, WW)                               \
+    for (uint32_t i = 0; i < (CIN); ++i)                              \
+        for (uint32_t r = 0; r < (HH); ++r)                           \
+            for (uint32_t s = 0; s < (WW); ++s)                       \
+                tile[(i * (HH) + r) * (WW) + s] =                     \
+                    rd_f32(ws, (IN_BASE) + (i * (HH) + r) * (WW) + s);
+
+#define LOAD_PAD(IN_BASE, CIN, HIN, WIN, PAD, TD)                     \
+    for (uint32_t i = 0; i < (CIN); ++i)                              \
+        for (uint32_t r = 0; r < (TD); ++r)                           \
+            for (uint32_t s = 0; s < (TD); ++s) {                     \
+                int gi = (int)r - (int)(PAD);                         \
+                int gj = (int)s - (int)(PAD);                         \
+                float v = 0.0f;                                       \
+                if (gi >= 0 && gi < (int)(HIN) &&                     \
+                    gj >= 0 && gj < (int)(WIN))                       \
+                    v = rd_f32(ws, (IN_BASE) +                        \
+                        (i * (HIN) + (uint32_t)gi) * (WIN) +          \
+                        (uint32_t)gj);                                \
+                tile[(i * (TD) + r) * (TD) + s] = v;                  \
+            }
+
+/* --- tiled padded 5x5 stride-2 conv (conv0, conv4, conv6) --------------- */
+#define CONV_PADDED(OUT_BASE, W_OFF_W, W_OFF_B, CIN, COUT, HOUT, WOUT, TD) \
+    for (uint32_t c = 0; c < (COUT); ++c) {                           \
+        float bias = rd_f32(W, (W_OFF_B) + c);                        \
+        for (uint32_t m = 0; m < (HOUT); ++m)                         \
+            for (uint32_t n = 0; n < (WOUT); ++n)                     \
+                acc[m * (WOUT) + n] = bias;                           \
+        for (uint32_t i = 0; i < (CIN); ++i)                          \
+            for (uint32_t h = 0; h < 5; ++h)                          \
+                for (uint32_t w = 0; w < 5; ++w) {                    \
+                    float wt = rd_f32(W, (W_OFF_W) +                  \
+                        ((((c * (CIN) + i) * 5 + h) * 5) + w));       \
+                    for (uint32_t m = 0; m < (HOUT); ++m)             \
+                        for (uint32_t n = 0; n < (WOUT); ++n)         \
+                            acc[m * (WOUT) + n] +=                    \
+                                tile[(i * (TD) + (2 * m + h)) * (TD) + \
+                                     (2 * n + w)] * wt;               \
+                }                                                     \
+        for (uint32_t m = 0; m < (HOUT); ++m)                         \
+            for (uint32_t n = 0; n < (WOUT); ++n)                     \
+                wr_f32(ws, (OUT_BASE) +                               \
+                    ((c * (HOUT) + m) * (WOUT) + n),                  \
+                    acc[m * (WOUT) + n]);                             \
+    }
+
+/* --- tiled 1x1 conv on a whole input tile (GDN3 16x16, GDN5 8x8) -------- */
+#define CONV1X1_FULL(OUT_BASE, W_OFF_W, W_OFF_B, CIN, COUT, HH, WW)   \
+    for (uint32_t c = 0; c < (COUT); ++c) {                           \
+        float bias = rd_f32(W, (W_OFF_B) + c);                        \
+        for (uint32_t m = 0; m < (HH); ++m)                           \
+            for (uint32_t n = 0; n < (WW); ++n)                       \
+                acc[m * (WW) + n] = bias;                             \
+        for (uint32_t i = 0; i < (CIN); ++i) {                        \
+            float wt = rd_f32(W, (W_OFF_W) + c * (CIN) + i);          \
+            for (uint32_t m = 0; m < (HH); ++m)                       \
+                for (uint32_t n = 0; n < (WW); ++n)                   \
+                    acc[m * (WW) + n] +=                              \
+                        tile[(i * (HH) + m) * (WW) + n] * wt;         \
+        }                                                             \
+        for (uint32_t m = 0; m < (HH); ++m)                           \
+            for (uint32_t n = 0; n < (WW); ++n)                       \
+                wr_f32(ws, (OUT_BASE) +                               \
+                    ((c * (HH) + m) * (WW) + n),                      \
+                    acc[m * (WW) + n]);                               \
+    }
 
 void forward(struct param_encoder *param, struct result_encoder *result)
 {
     unsigned char *ws_raw = (unsigned char *) ((char *) param + param->ws_off);
     uint32_t *ws = (uint32_t *) ws_raw;
     const uint32_t *W = (const uint32_t *) ((char *) param + param->w_off);
+
+    /* Local tiles -> BRAM with --memory-allocation-policy=LSS.
+     * tile: max 192 x 12 x 12 floats (conv6 padded input) = 27,648 floats
+     *       (< 32,768 so the BRAM address stays within ADDR[14:0]).
+     * acc : max 32 x 32 floats (conv0 per-channel output) = 1,024 floats. */
+    float tile[27648];
+    float acc[1024];
 
     /* Workspace element offsets (bytes / 2) from the fp16 export layout. */
     enum {
@@ -310,53 +354,181 @@ void forward(struct param_encoder *param, struct result_encoder *result)
         ws[(WS_IN_OFF / 4) + k] = lo | (hi << 16);
     }
 
-    /* g_a.0 conv 3->192, 64x64 -> 32x32 */
-    CONV2D(WS_IN_E, E_CONV0,
-           W_OFF_g_a_0_weight_output_0, W_OFF_g_a_0_bias_output_0,
-           3, 192, 64, 64, 32, 32, 2, 5, 2);
+    /* g_a.0 conv 3->192, 64x64 -> 32x32 (whole padded input fits tile) */
+    LOAD_PAD(WS_IN_E, 3, 64, 64, 2, 68);
+    CONV_PADDED(E_CONV0,
+                W_OFF_g_a_0_weight_output_0, W_OFF_g_a_0_bias_output_0,
+                3, 192, 32, 32, 68);
     op_pow2(ws, E_POW1, E_CONV0, 196608);
-    /* g_a.1 GDN: 1x1 conv 192->192 at 32x32 */
-    CONV2D(E_POW1, E_CONV1,
-           W_OFF_g_a_g_a_1_Reshape_output_0,
-           W_OFF_g_a_g_a_1_beta_reparam_Sub_output_0,
-           192, 192, 32, 32, 32, 32, 1, 1, 0);
+
+    /* g_a.1 GDN: 1x1 conv 192->192 at 32x32, spatial 8x8 tiles */
+    for (uint32_t m0 = 0; m0 < 32; m0 += 8) {
+        for (uint32_t n0 = 0; n0 < 32; n0 += 8) {
+            for (uint32_t i = 0; i < 192; ++i)
+                for (uint32_t tm = 0; tm < 8; ++tm)
+                    for (uint32_t tn = 0; tn < 8; ++tn)
+                        tile[(i * 8 + tm) * 8 + tn] =
+                            rd_f32(ws, E_POW1 +
+                                (i * 32 + (m0 + tm)) * 32 + (n0 + tn));
+            for (uint32_t c = 0; c < 192; ++c) {
+                float bias = rd_f32(W,
+                    W_OFF_g_a_g_a_1_beta_reparam_Sub_output_0 + c);
+                for (uint32_t k = 0; k < 64; ++k)
+                    acc[k] = bias;
+                for (uint32_t i = 0; i < 192; ++i) {
+                    float wt = rd_f32(W,
+                        W_OFF_g_a_g_a_1_Reshape_output_0 + c * 192 + i);
+                    for (uint32_t tm = 0; tm < 8; ++tm)
+                        for (uint32_t tn = 0; tn < 8; ++tn)
+                            acc[tm * 8 + tn] +=
+                                tile[(i * 8 + tm) * 8 + tn] * wt;
+                }
+                for (uint32_t tm = 0; tm < 8; ++tm)
+                    for (uint32_t tn = 0; tn < 8; ++tn)
+                        wr_f32(ws, E_CONV1 +
+                            (c * 32 + (m0 + tm)) * 32 + (n0 + tn),
+                            acc[tm * 8 + tn]);
+            }
+        }
+    }
     op_sqrt(ws, E_SQRT1, E_CONV1, 196608);
     op_div_const(ws, W, E_DIV1, E_SQRT1, 196608,
                  W_OFF_g_a_g_a_1_Constant_4_output_0);
     op_mul(ws, E_MUL1, E_CONV0, E_DIV1, 196608);
 
-    /* g_a.2 conv 192->192, 32x32 -> 16x16 */
-    CONV2D(E_MUL1, E_CONV2,
-           W_OFF_g_a_2_weight_output_0, W_OFF_g_a_2_bias_output_0,
-           192, 192, 32, 32, 16, 16, 2, 5, 2);
+    /* g_a.2 conv 192->192, 32x32 -> 16x16, spatial 4x4 output tiles */
+    for (uint32_t m0 = 0; m0 < 16; m0 += 4) {
+        for (uint32_t n0 = 0; n0 < 16; n0 += 4) {
+            /* padded 11x11 input patch, all 192 input channels */
+            for (uint32_t i = 0; i < 192; ++i)
+                for (uint32_t r = 0; r < 11; ++r)
+                    for (uint32_t s = 0; s < 11; ++s) {
+                        int gi = (int)(2u * m0) - 2 + (int)r;
+                        int gj = (int)(2u * n0) - 2 + (int)s;
+                        float v = 0.0f;
+                        if (gi >= 0 && gi < 32 && gj >= 0 && gj < 32)
+                            v = rd_f32(ws, E_MUL1 +
+                                (i * 32 + (uint32_t)gi) * 32 +
+                                (uint32_t)gj);
+                        tile[(i * 11 + r) * 11 + s] = v;
+                    }
+            for (uint32_t c = 0; c < 192; ++c) {
+                float bias = rd_f32(W, W_OFF_g_a_2_bias_output_0 + c);
+                for (uint32_t k = 0; k < 16; ++k)
+                    acc[k] = bias;
+                for (uint32_t i = 0; i < 192; ++i)
+                    for (uint32_t h = 0; h < 5; ++h)
+                        for (uint32_t w = 0; w < 5; ++w) {
+                            float wt = rd_f32(W, W_OFF_g_a_2_weight_output_0 +
+                                (((c * 192 + i) * 5 + h) * 5 + w));
+                            for (uint32_t tm = 0; tm < 4; ++tm)
+                                for (uint32_t tn = 0; tn < 4; ++tn)
+                                    acc[tm * 4 + tn] +=
+                                        tile[(i * 11 + (2 * tm + h)) * 11 +
+                                             (2 * tn + w)] * wt;
+                        }
+                for (uint32_t tm = 0; tm < 4; ++tm)
+                    for (uint32_t tn = 0; tn < 4; ++tn)
+                        wr_f32(ws, E_CONV2 +
+                            (c * 16 + (m0 + tm)) * 16 + (n0 + tn),
+                            acc[tm * 4 + tn]);
+            }
+        }
+    }
     op_pow2(ws, E_POW3, E_CONV2, 49152);
-    CONV2D(E_POW3, E_CONV3,
-           W_OFF_g_a_g_a_3_Reshape_output_0,
-           W_OFF_g_a_g_a_3_beta_reparam_Sub_output_0,
-           192, 192, 16, 16, 16, 16, 1, 1, 0);
+
+    /* g_a.3 GDN: 1x1 conv 192->192 at 16x16, spatial 8x8 tiles */
+    for (uint32_t m0 = 0; m0 < 16; m0 += 8) {
+        for (uint32_t n0 = 0; n0 < 16; n0 += 8) {
+            for (uint32_t i = 0; i < 192; ++i)
+                for (uint32_t tm = 0; tm < 8; ++tm)
+                    for (uint32_t tn = 0; tn < 8; ++tn)
+                        tile[(i * 8 + tm) * 8 + tn] =
+                            rd_f32(ws, E_POW3 +
+                                (i * 16 + (m0 + tm)) * 16 + (n0 + tn));
+            for (uint32_t c = 0; c < 192; ++c) {
+                float bias = rd_f32(W,
+                    W_OFF_g_a_g_a_3_beta_reparam_Sub_output_0 + c);
+                for (uint32_t k = 0; k < 64; ++k)
+                    acc[k] = bias;
+                for (uint32_t i = 0; i < 192; ++i) {
+                    float wt = rd_f32(W,
+                        W_OFF_g_a_g_a_3_Reshape_output_0 + c * 192 + i);
+                    for (uint32_t tm = 0; tm < 8; ++tm)
+                        for (uint32_t tn = 0; tn < 8; ++tn)
+                            acc[tm * 8 + tn] +=
+                                tile[(i * 8 + tm) * 8 + tn] * wt;
+                }
+                for (uint32_t tm = 0; tm < 8; ++tm)
+                    for (uint32_t tn = 0; tn < 8; ++tn)
+                        wr_f32(ws, E_CONV3 +
+                            (c * 16 + (m0 + tm)) * 16 + (n0 + tn),
+                            acc[tm * 8 + tn]);
+            }
+        }
+    }
     op_sqrt(ws, E_SQRT3, E_CONV3, 49152);
     op_div_const(ws, W, E_DIV3, E_SQRT3, 49152,
                  W_OFF_g_a_g_a_3_Constant_4_output_0);
     op_mul(ws, E_MUL3, E_CONV2, E_DIV3, 49152);
 
-    /* g_a.4 conv 192->192, 16x16 -> 8x8 */
-    CONV2D(E_MUL3, E_CONV4,
-           W_OFF_g_a_4_weight_output_0, W_OFF_g_a_4_bias_output_0,
-           192, 192, 16, 16, 8, 8, 2, 5, 2);
+    /* g_a.4 conv 192->192, 16x16 -> 8x8, spatial 4x4 output tiles */
+    for (uint32_t m0 = 0; m0 < 8; m0 += 4) {
+        for (uint32_t n0 = 0; n0 < 8; n0 += 4) {
+            /* padded 11x11 input patch, all 192 input channels */
+            for (uint32_t i = 0; i < 192; ++i)
+                for (uint32_t r = 0; r < 11; ++r)
+                    for (uint32_t s = 0; s < 11; ++s) {
+                        int gi = (int)(2u * m0) - 2 + (int)r;
+                        int gj = (int)(2u * n0) - 2 + (int)s;
+                        float v = 0.0f;
+                        if (gi >= 0 && gi < 16 && gj >= 0 && gj < 16)
+                            v = rd_f32(ws, E_MUL3 +
+                                (i * 16 + (uint32_t)gi) * 16 +
+                                (uint32_t)gj);
+                        tile[(i * 11 + r) * 11 + s] = v;
+                    }
+            for (uint32_t c = 0; c < 192; ++c) {
+                float bias = rd_f32(W, W_OFF_g_a_4_bias_output_0 + c);
+                for (uint32_t k = 0; k < 16; ++k)
+                    acc[k] = bias;
+                for (uint32_t i = 0; i < 192; ++i)
+                    for (uint32_t h = 0; h < 5; ++h)
+                        for (uint32_t w = 0; w < 5; ++w) {
+                            float wt = rd_f32(W, W_OFF_g_a_4_weight_output_0 +
+                                (((c * 192 + i) * 5 + h) * 5 + w));
+                            for (uint32_t tm = 0; tm < 4; ++tm)
+                                for (uint32_t tn = 0; tn < 4; ++tn)
+                                    acc[tm * 4 + tn] +=
+                                        tile[(i * 11 + (2 * tm + h)) * 11 +
+                                             (2 * tn + w)] * wt;
+                        }
+                for (uint32_t tm = 0; tm < 4; ++tm)
+                    for (uint32_t tn = 0; tn < 4; ++tn)
+                        wr_f32(ws, E_CONV4 +
+                            (c * 8 + (m0 + tm)) * 8 + (n0 + tn),
+                            acc[tm * 4 + tn]);
+            }
+        }
+    }
     op_pow2(ws, E_POW5, E_CONV4, 12288);
-    CONV2D(E_POW5, E_CONV5,
-           W_OFF_g_a_g_a_5_Reshape_output_0,
-           W_OFF_g_a_g_a_5_beta_reparam_Sub_output_0,
-           192, 192, 8, 8, 8, 8, 1, 1, 0);
+
+    /* g_a.5 GDN: 1x1 conv 192->192 at 8x8 (whole input tile) */
+    LOAD_FULL(E_POW5, 192, 8, 8);
+    CONV1X1_FULL(E_CONV5,
+                 W_OFF_g_a_g_a_5_Reshape_output_0,
+                 W_OFF_g_a_g_a_5_beta_reparam_Sub_output_0,
+                 192, 192, 8, 8);
     op_sqrt(ws, E_SQRT5, E_CONV5, 12288);
     op_div_const(ws, W, E_DIV5, E_SQRT5, 12288,
                  W_OFF_g_a_g_a_5_Constant_4_output_0);
     op_mul(ws, E_MUL5, E_CONV4, E_DIV5, 12288);
 
-    /* g_a.6 conv 192->320, 8x8 -> 4x4 */
-    CONV2D(E_MUL5, E_CONV6,
-           W_OFF_g_a_6_weight_output_0, W_OFF_g_a_6_bias_output_0,
-           192, 320, 8, 8, 4, 4, 2, 5, 2);
+    /* g_a.6 conv 192->320, 8x8 -> 4x4 (whole padded input tile) */
+    LOAD_PAD(E_MUL5, 192, 8, 8, 2, 12);
+    CONV_PADDED(E_CONV6,
+                W_OFF_g_a_6_weight_output_0, W_OFF_g_a_6_bias_output_0,
+                192, 320, 4, 4, 12);
 
     /* fp16 latent output -> float result for the host / packet codec. */
     for (uint32_t k = 0; k < (ENC_OUT_SIZE / 2); ++k) {

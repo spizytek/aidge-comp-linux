@@ -124,14 +124,40 @@ ACCESSING THE BOARD VIA USB:
 sudo picocom -b 115200 /dev/ttyUSB1
 
 
+./locod.sh -t pynqz2 -f /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/main.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/accel.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/io.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/params.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/packet_codec.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/packet_codec.h  
+
+
+./locod.sh -t pynqz2 -f /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/main2.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/accel.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/io.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/params.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec.h /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec_cdf.c /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec_cdf.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/stb_image.h
+
+
 COPY BUILT FILES TO THE BOARD:
 mytest is a folder in the board that i created.
 scp /home/user/Aidge/LoCod/locod-output/fpga.bit \
-    /home/techist/Aidge/LoCod/locod-output/fpga.bin \
-    /home/techist/Aidge/LoCod/locod-output/locod-cpu \
+    /home/user/Aidge/LoCod/locod-output/fpga.bin \
+    /home/user/Aidge/LoCod/locod-output/locod-cpu \
     xilinx@192.168.2.99:~/aidge/test_1/
     
+scp /home/user/Aidge/LoCod/locod-output/fpga.bit \
+    /home/user/Aidge/LoCod/locod-output/fpga.bin \
+    /home/user/Aidge/LoCod/locod-output/locod-cpu \
+    xilinx@192.168.2.99:~/aidge/test_3_tiling/
     
+scp /home/user/Aidge/aidge-comp-linux/DataSet/test/0300724_012.png  \
+    /home/user/Aidge/aidge-comp-linux/DataSet/test/0301839_007.png  \
+    /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/image1.png  \
+    xilinx@192.168.2.99:~/aidge/test_3_tiling/
+
+COPY BUILT LATENTS TO THE PC (RUN ON THE PC ):
+# ON THE PC
+scp xilinx@192.168.2.99:/tmp/latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model1_encoder/
+scp xilinx@192.168.2.99:/tmp/compressed_latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model1_encoder/
+
+
+scp xilinx@192.168.2.99:/tmp/latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model3_encoder_tile/
+scp xilinx@192.168.2.99:/tmp/compressed_latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model3_encoder_tile/
+scp xilinx@192.168.2.99:/tmp/compressed_latents_cdf.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model3_encoder_tile/
+
+
 Run on the board
 ssh-keygen -R 192.168.137.15 2>/dev/null
 ssh xilinx@192.168.137.15
@@ -234,10 +260,25 @@ ssh xilinx@192.168.2.99
 
 ./locod.sh -t pynqz2 -f /home/user/Aidge/aidge-comp-linux/test_locod.c
 
-./locod.sh -t pynqz2 -f /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/main.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/accel.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/io.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/params.h
+
 
 
 you need this if you want to run the test8acetone.py script
 pip install onnxruntime
 
+
+
+RUNNING THE test_acetone.py code
+
+
+FPGA execution time : 327.297087 sec
+CPU execution time : 0.000000 sec
+packet: 864 B  (1.69 bpp, 14.2:1 vs raw)
+unpack OK, q[0] = 0 (vs round(y[0]) = 0)
+
+
+FPGA execution time : 340.165436 sec
+CPU execution time : 1980800 ns  (1.981 ms)
+packet: 859 B  (1.68 bpp, 14.3:1 vs raw)
+unpack OK, q[0] = 0 (vs round(y[0]) = 0)
 

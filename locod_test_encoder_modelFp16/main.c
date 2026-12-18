@@ -47,6 +47,9 @@
 #  endif
 
 #    include "packet_codec.h"
+#    include "packet_codec_cdf.h"
+#    define STB_IMAGE_IMPLEMENTATION
+#    include "stb_image.h"
 
 #endif
 
@@ -62,9 +65,7 @@
 #  include <sys/mman.h>
 #  include <unistd.h>
 
-#  ifndef DMA_BASE_ADDR
-#    define DMA_BASE_ADDR 0x10000000u
-#  endif
+
 #endif
 
 #ifndef LOCOD_FPGA
@@ -78,11 +79,69 @@ static long long ts_ns(struct timespec a, struct timespec b)
 
 
 
-int main(void)
+#ifndef LOCOD_FPGA
+/* Decode any stb_image-supported file (PNG/JPEG/BMP) and store it as
+ * 3x64x64 float RGB in CHW order, /255, matching the model input layout.
+ * Images already 64x64 are copied exactly; other sizes are bilinearly resized. */
+static int load_image_rgb64(const char *path, float *dst)
+{
+    int w, h, n;
+    unsigned char *rgb = stbi_load(path, &w, &h, &n, 3);
+    if (!rgb) {
+        fprintf(stderr, "stb_image: cannot load '%s': %s\n",
+                path, stbi_failure_reason());
+        return -1;
+    }
+
+    if (w == 64 && h == 64) {
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 64; ++x)
+                for (int c = 0; c < 3; ++c)
+                    dst[((size_t)c * 64 + (size_t)y) * 64 + (size_t)x] =
+                        (float)rgb[((size_t)y * (size_t)w + (size_t)x) * 3 + (size_t)c] / 255.0f;
+    } else {
+        for (int y = 0; y < 64; ++y) {
+            float fy = ((float)y + 0.5f) * (float)h / 64.0f - 0.5f;
+            int y0 = (int)floorf(fy);
+            float ty = fy - (float)y0;
+            int y1 = y0 + 1;
+            if (y0 < 0) y0 = 0;
+            if (y0 > h - 1) y0 = h - 1;
+            if (y1 < 0) y1 = 0;
+            if (y1 > h - 1) y1 = h - 1;
+            for (int x = 0; x < 64; ++x) {
+                float fx = ((float)x + 0.5f) * (float)w / 64.0f - 0.5f;
+                int x0 = (int)floorf(fx);
+                float tx = fx - (float)x0;
+                int x1 = x0 + 1;
+                if (x0 < 0) x0 = 0;
+                if (x0 > w - 1) x0 = w - 1;
+                if (x1 < 0) x1 = 0;
+                if (x1 > w - 1) x1 = w - 1;
+                for (int c = 0; c < 3; ++c) {
+                    float v00 = (float)rgb[((size_t)y0 * (size_t)w + (size_t)x0) * 3 + (size_t)c];
+                    float v01 = (float)rgb[((size_t)y0 * (size_t)w + (size_t)x1) * 3 + (size_t)c];
+                    float v10 = (float)rgb[((size_t)y1 * (size_t)w + (size_t)x0) * 3 + (size_t)c];
+                    float v11 = (float)rgb[((size_t)y1 * (size_t)w + (size_t)x1) * 3 + (size_t)c];
+                    float v = (1.0f - ty) * ((1.0f - tx) * v00 + tx * v01) +
+                              ty * ((1.0f - tx) * v10 + tx * v11);
+                    dst[((size_t)c * 64 + (size_t)y) * 64 + (size_t)x] = v / 255.0f;
+                }
+            }
+        }
+    }
+    stbi_image_free(rgb);
+    return 0;
+}
+#endif
+
+int main(int argc, char **argv)
 {
     static struct codec_in     cin;
     static struct codec_packet cpkt;
+    static struct codec_packet cpkt_cdf;
     static struct codec_out    cout;
+    static struct codec_out    cout_cdf;
 
 
     static struct result_encoder r;
@@ -104,12 +163,18 @@ int main(void)
     memset(arena, 0, sizeof arena);     /* struct + workspace, before use  */
 #endif
 
-    struct timespec begin_fpga, end_fpga, begin_cpu, end_cpu;	/* Clock timespecs */
+    struct timespec begin_fpga, end_fpga, begin_cpu, end_cpu, begin_cdf, end_cdf;	/* Clock timespecs */
 
 
-    /* Load the golden test vector (identical to reference bin/run_export) */
-    for (size_t i = 0; i < ENC_IN_SIZE; ++i)
-        p->in[i] = g_a_g_a_0_Conv_input_0[i];
+    /* Input image: argv[1] if given (any stb_image format), else the golden
+     * test vector (identical to reference bin/run_export). */
+    if (argc > 1) {
+        if (load_image_rgb64(argv[1], p->in) != 0)
+            { perror("load image error"); return 1; }
+    } else {
+        for (size_t i = 0; i < ENC_IN_SIZE; ++i)
+            p->in[i] = g_a_g_a_0_Conv_input_0[i];
+    }
 
     /* Tell the accelerator where the buffers are (relative to the struct) */
     p->w_off  = PL_W_OFFSET;
@@ -158,20 +223,24 @@ int main(void)
     //THe CPU code 
     cin.latents = r.out;   
     clock_gettime(CLOCK_MONOTONIC, &begin_cpu);
-    CPU(pack_latents, &cin, &cpkt);                 /* ← your macro, as requested */
+    CPU(pack_latents, &cin, &cpkt);                 /* Rice codec (LC01) */
     clock_gettime(CLOCK_MONOTONIC, &end_cpu);
+    clock_gettime(CLOCK_MONOTONIC, &begin_cdf);
+    CPU(pack_latents_cdf, &cin, &cpkt_cdf);         /* Laplace + range coder (LC02) */
+    clock_gettime(CLOCK_MONOTONIC, &end_cdf);
 
 
 
     //So that we can save the latents
     FILE *f = fopen("/tmp/latents.bin", "wb");      /* before the print loop */
     FILE *pf = fopen("/tmp/compressed_latents.bin", "wb");
+    FILE *pfc = fopen("/tmp/compressed_latents_cdf.bin", "wb");
     
     /* Same format as the reference executable, so the two outputs can be
      * diffed directly:  ./bin/run_export vs ./locod-cpu */
-    for (size_t i = 0; i < ENC_OUT_SIZE; ++i)
-        printf("%.10f ", r.out[i]);
-    printf("\n");
+    // for (size_t i = 0; i < ENC_OUT_SIZE; ++i)
+    //     printf("%.10f ", r.out[i]);
+    // printf("\n");
 
     if (f) {
         fwrite(r.out, sizeof(float), ENC_OUT_SIZE, f);   /* one write, 20,480 B   */
@@ -184,6 +253,11 @@ int main(void)
         fclose(pf);
         printf("wrote /tmp/compressed_latents.bin (%zu B)\n", cpkt.len);
     }
+    if (pfc) {
+        fwrite(cpkt_cdf.data, 1, cpkt_cdf.len, pfc);
+        fclose(pfc);
+        printf("wrote /tmp/compressed_latents_cdf.bin (%zu B)\n", cpkt_cdf.len);
+    }
 
     deinit_locod();
 
@@ -195,19 +269,35 @@ int main(void)
     //     (double)(begin_cpu.tv_nsec-begin_cpu.tv_nsec)/1000000000 + (double)(end_cpu.tv_sec-end_cpu.tv_sec));
     
     long long cpu_ns = ts_ns(begin_cpu, end_cpu);
+    long long cdf_ns = ts_ns(begin_cdf, end_cdf);
     printf("CPU execution time : %lld ns  (%.3f ms)\n", cpu_ns, cpu_ns / 1e6);
+    printf("CPU execution time (CDF) : %lld ns  (%.3f ms)\n", cdf_ns, cdf_ns / 1e6);
 
 
 
     printf("packet: %zu B  (%.2f bpp, %.1f:1 vs raw)\n", cpkt.len, cpkt.len * 8.0 / pixels, raw_bytes / cpkt.len);
+    if (cpkt_cdf.len > 0)
+        printf("packet_cdf: %zu B  (%.2f bpp, %.1f:1 vs raw, %.1f%% smaller)\n",
+               cpkt_cdf.len, cpkt_cdf.len * 8.0 / pixels, raw_bytes / cpkt_cdf.len,
+               cpkt.len ? 100.0 * (double)(cpkt.len - cpkt_cdf.len) / (double)cpkt.len : 0.0);
+    else
+        printf("packet_cdf: FAILED (buffer overflow or error)\n");
     
     
-    /* local sanity check: decode our own packet */
+    /* local sanity check: decode both packets */
     if (unpack_latents(&cpkt, &cout) != 0)
         printf("unpack FAILED\n");
     else
         printf("unpack OK, q[0] = %d (vs round(y[0]) = %d)\n",
                cout.q[0], (int)nearbyintf(r.out[0]));
+
+    if (cpkt_cdf.len > 0) {
+        if (unpack_latents_cdf(&cpkt_cdf, &cout_cdf) != 0)
+            printf("unpack_cdf FAILED\n");
+        else
+            printf("unpack_cdf OK, q[0] = %d (vs round(y[0]) = %d)\n",
+                   cout_cdf.q[0], (int)nearbyintf(r.out[0]));
+    }
 
     return 0;
 }

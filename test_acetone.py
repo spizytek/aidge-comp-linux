@@ -40,7 +40,7 @@ MODEL_DIR = ROOT / "Model"
 DATA_DIR = ROOT / "DataSet"
 DEFAULT_OUTPUT_DIR = ROOT / "output_acetone"
 
-MODEL_PATH = MODEL_DIR / "bmshj2018_factorized_encoder.onnx"
+MODEL_PATH = MODEL_DIR / "fp16"/"enc_fp16w.onnx"
 
 # The ONNX model exposes three outputs: ``x_out`` (the encoder latent) plus
 # ``indexes``/``medians`` (entropy-coding helpers built from ops ACETONE does not

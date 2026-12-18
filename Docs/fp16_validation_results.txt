@@ -1,0 +1,63 @@
+Float16 ACETONE export validation
+=================================
+
+Date: 2026-12-17
+Model: Model/fp16/enc_fp16w.onnx (converted to full fp16 ONNX: weights,
+constants, inputs and outputs float16, weight Cast nodes removed)
+Example flow: test_acetone_fp16.py
+CPU backend: source changes from aidge_backend_cpu (Float16 Add/Sub/Mul/Div/
+Pow/Sqrt/Max) built as lib_aidge_fp16_ops.so for this environment
+Exporter: aidge_export_acetone with dtype-driven C export and fp16_t support
+
+Single-tile export / C execution (test_acetone_fp16.py)
+-------------------------------------------------------
+Output elements:              5120
+ONNX Runtime fp16 reference:  max |ref| = 152.125
+C max absolute error:         0.125 (1 fp16 ULP at this magnitude)
+max error / max |reference|:  8.217e-4
+allclose(rtol=1e-2, atol=1e-2): passed
+Parameter elements:           3,505,670
+Parameter payload (fp16):     7,011,340 bytes = 7.011 MB (14.02 MB / 2)
+Generated headers:            static const fp16_t, no half_float::half;
+                              typedef AIDGE_FP16_CTYPE fp16_t with
+                              #define AIDGE_FP16_CTYPE _Float16 default
+Generated forward.c:          fp16_t tensors/pointers; `float` only in
+                              documented fp32 accumulators (Conv/FC/MatMul/
+                              reductions) and boundary casts. Parameter headers
+                              and input headers verified bit-exact against the
+                              np.float16 source values.
+Cast fp16->fp32 and fp32->fp16 export: verified compiling and running.
+
+Decoded reconstruction metrics (1248 test tiles)
+------------------------------------------------
+Single tile (0300724_000.png):
+  C fp16 encoder:        PSNR 42.8926 dB, SSIM 0.95754
+  ONNX Runtime fp16:     PSNR 42.8993 dB, SSIM 0.95732
+  Spec software fp16:    PSNR 42.90 dB,   SSIM 0.9572
+  Bambu TrueFloat ref:   PSNR 42.10 dB (clearly worse)
+
+1248-tile mean:
+  C fp16 encoder:        PSNR 37.8129 dB, SSIM 0.94997
+  ONNX Runtime fp16:     PSNR 37.8091 dB, SSIM 0.94989
+  Spec software fp16:    PSNR 37.81 dB,   SSIM 0.9499
+
+Latent comparison over all 1248 tiles (C fp16 vs ONNX Runtime fp16):
+  max per-tile max |error|:        0.25
+  mean per-tile max |error|:       0.0943
+  max per-tile relative error:     1.085e-3
+  rounded latents identical:       43 / 1248 tiles
+
+Notes
+-----
+- fp16 CPU kernel tests: 7 test cases / 32 assertions passed (printed via
+  standalone Catch2 runner because the installed wheel is aidge_core 0.11.0
+  while the source tree is 0.11.2; the new kernels were exercised through a
+  PYBIND-compatible registration plugin against the installed runtime).
+- fp32 regression: encoder export before/after matches byte-for-byte except
+  pre-existing non-deterministic include ordering in forward.c (set iteration);
+  all generated kernels, literals, headers and main files are unchanged.
+- ACETONE exporter unit tests: tests/test_fp16_export.py (5 tests) passed.
+- Project example flow: test_acetone_fp16.py passed (single tile).
+- Full 1248-tile evaluation script and raw arrays:
+  /home/user/AIDGEHP/validate_fp16_encoder.py,
+  /home/user/AIDGEHP/validation_fp16/results.json.
