@@ -127,7 +127,7 @@ sudo picocom -b 115200 /dev/ttyUSB1
 ./locod.sh -t pynqz2 -f /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/main.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/accel.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/io.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/params.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/packet_codec.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_model/packet_codec.h  
 
 
-./locod.sh -t pynqz2 -f /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/main2.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/accel.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/io.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/params.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec.h /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec_cdf.c /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec_cdf.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/stb_image.h
+./locod.sh -t pynqz2 -f /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/main.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/locod_host.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/accel.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/io.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/params.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec.c  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec.h /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec_cdf.c /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/packet_codec_cdf.h  /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/stb_image.h
 
 
 COPY BUILT FILES TO THE BOARD:
@@ -140,12 +140,18 @@ scp /home/user/Aidge/LoCod/locod-output/fpga.bit \
 scp /home/user/Aidge/LoCod/locod-output/fpga.bit \
     /home/user/Aidge/LoCod/locod-output/fpga.bin \
     /home/user/Aidge/LoCod/locod-output/locod-cpu \
-    xilinx@192.168.2.99:~/aidge/test_3_tiling/
-    
+    xilinx@192.168.2.99:~/aidge/test_x_int16/
+  
+ COPY IMAGES
 scp /home/user/Aidge/aidge-comp-linux/DataSet/test/0300724_012.png  \
     /home/user/Aidge/aidge-comp-linux/DataSet/test/0301839_007.png  \
     /home/user/Aidge/aidge-comp-linux/locod_test_encoder_modelFp16/image1.png  \
-    xilinx@192.168.2.99:~/aidge/test_3_tiling/
+    xilinx@192.168.2.99:~/aidge/test_x_int16/
+    
+scp        /home/user/Aidge/LoCod/locod-output/locod-cpu \
+    xilinx@192.168.2.99:~/aidge/test_x_int8/
+    
+    
 
 COPY BUILT LATENTS TO THE PC (RUN ON THE PC ):
 # ON THE PC
@@ -153,9 +159,9 @@ scp xilinx@192.168.2.99:/tmp/latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/m
 scp xilinx@192.168.2.99:/tmp/compressed_latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model1_encoder/
 
 
-scp xilinx@192.168.2.99:/tmp/latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model3_encoder_tile/
-scp xilinx@192.168.2.99:/tmp/compressed_latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model3_encoder_tile/
-scp xilinx@192.168.2.99:/tmp/compressed_latents_cdf.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model3_encoder_tile/
+scp xilinx@192.168.2.99:/tmp/latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model4_encoder_in8split/
+scp xilinx@192.168.2.99:/tmp/compressed_latents.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model4_encoder_in8split/
+scp xilinx@192.168.2.99:/tmp/compressed_latents_cdf.bin ~/Aidge/aidge-comp-linux/FPGA_latents/model4_encoder_in8split/
 
 
 Run on the board

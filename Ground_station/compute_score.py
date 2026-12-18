@@ -66,9 +66,9 @@ MODEL_DIR    = BASE / "Model"
 DECODER_PATH = MODEL_DIR / "bmshj2018_q8_decoder.onnx" 
 
 IMAGE_PATH   =  BASE / "DataSet" / "test" / "0300724_012.png" #  BASE / "locod_test_encoder_modelFp16" /  "image1.png" 
-LATENTS_PATH = BASE / "FPGA_latents" / "model3_encoder_tile" / "latents.bin"
-COMP_LATENTS_PATH = BASE / "FPGA_latents" / "model3_encoder_tile" / "compressed_latents.bin"
-COMP_LATENTS_CDF_PATH = BASE / "FPGA_latents" / "model3_encoder_tile" / "compressed_latents_cdf.bin"
+LATENTS_PATH = BASE / "FPGA_latents" / "model4_encoder_in16split" / "latents.bin"
+COMP_LATENTS_PATH = BASE / "FPGA_latents" / "model4_encoder_in16split" / "compressed_latents.bin"
+COMP_LATENTS_CDF_PATH = BASE / "FPGA_latents" / "model4_encoder_in16split" / "compressed_latents_cdf.bin"
 
 from packet_codec_cdf import unpack_latents_cdf
 
@@ -161,11 +161,11 @@ ax[3].set_title(f"From compressed packet (Laplace CDF)\n{len(pkt_cdf)} B ({len(p
 ax[3].axis("off")
 
 plt.tight_layout()
-plt.savefig(ROOT / "comparison_model3_tile_cdf.png", dpi=150)
+plt.savefig(ROOT / "comparison_model4_int16split.png", dpi=150)
 plt.show()
 
 Image.fromarray((img_cmp.transpose(1, 2, 0) * 255).round().astype(np.uint8)).save(ROOT / "recon.png")
 Image.fromarray((img_cdf.transpose(1, 2, 0) * 255).round().astype(np.uint8)).save(ROOT / "recon_cdf.png")
 print(f"\nmax |raw - compressed (Rice)| reconstruction: {np.abs(img_raw - img_cmp).max():.3e}")
 print(f"max |raw - compressed (CDF)| reconstruction: {np.abs(img_raw - img_cdf).max():.3e}")
-print("saved comparison_model3_tile_cdf.png, recon.png and recon_cdf.png")
+print("saved comparison_model4_int8split.png, recon.png and recon_cdf.png")

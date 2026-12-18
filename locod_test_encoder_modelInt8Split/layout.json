@@ -1,0 +1,50 @@
+[
+  {
+    "layer": 0,
+    "cin": 3,
+    "cout": 192,
+    "w_off_bytes": 0,
+    "meta_osc": 848400,
+    "meta_bias": 848592,
+    "meta_as": 848784,
+    "meta_az": 848785,
+    "act_scale": 0.003919653594493866,
+    "act_zp": -128
+  },
+  {
+    "layer": 2,
+    "cin": 192,
+    "cout": 192,
+    "w_off_bytes": 14400,
+    "meta_osc": 848786,
+    "meta_bias": 848978,
+    "meta_as": 849170,
+    "meta_az": 849171,
+    "act_scale": 0.007030245382338762,
+    "act_zp": 7
+  },
+  {
+    "layer": 4,
+    "cin": 192,
+    "cout": 192,
+    "w_off_bytes": 936000,
+    "meta_osc": 849172,
+    "meta_bias": 849364,
+    "meta_as": 849556,
+    "meta_az": 849557,
+    "act_scale": 0.018004585057497025,
+    "act_zp": 0
+  },
+  {
+    "layer": 6,
+    "cin": 192,
+    "cout": 320,
+    "w_off_bytes": 1857600,
+    "meta_osc": 849558,
+    "meta_bias": 849878,
+    "meta_as": 850198,
+    "meta_az": 850199,
+    "act_scale": 0.04600660875439644,
+    "act_zp": 0
+  }
+]

@@ -132,6 +132,11 @@ Reference image: `DataSet/test/0300724_000.png` (64 × 64 RGB)
 > with a Rice coder (~40 B overhead); ground decoder reconstruction
 > **PSNR 42.90 dB / SSIM 0.957**.
 
+**Current best (see §11–§15):** fp16 tiled + LSS **53.76 s**/tile (LC02 packet
+−35.4 % mean vs Rice); **int16** port **26.45 s**/tile on board (2.03× faster,
+PSNR unchanged within 0.01 dB, 18 DSP, **timing currently violated WNS
+−0.489 ns**); ARM CPU-only baseline **7.96 s**/tile (6.75× faster than fp16 PL).
+
 ## 10. FP16 storage variant (fp16 weights/activations, fp32 accumulation)
 
 Implemented in `locod_test_encoder_modelFp16/` from the ACETONE fp16 export
@@ -333,6 +338,184 @@ outside Linux:
   peak RSS 8,064 kB (7.9 MiB), VmSize 19,072 kB; PL-side data ~10.21 MB;
   total ~18.3 MB (~3.6 % of 512 MB physical DDR).
 
+## 14. INT8 / INT16 quantization studies + INT16 board run
+
+### INT8 spatial-conv study (software only, `~/Aidge/int8_work/README.md`)
+
+- Naive full int8 QDQ is unusable: **29.27 dB** (−11 dB; minmax 14.3 dB);
+  quantizing GDN 1×1 conv outputs creates exact zeros → `sqrt(0)`/`1/0`/NaN.
+- Winning int8 scheme: int8 operands only on the four 5×5 spatial convs,
+  float outputs + float GDN → **37.543 dB / 0.9482** over 1,248 tiles
+  (−0.27 dB, −0.002 SSIM), LC02 mean **1049 B** vs 1026 B (+2.2 % packet,
+  a rate/quality regression); weights ~3.84 MB. Not deployed on board.
+- Files: `test_acetone_int16.py` sibling workflow is int16; int8 sweep scripts
+  live in `~/Aidge/int8_work/` (fold_constants.py, sweep.py, extract_params.py,
+  model/encoder_spatial_noout.onnx, scales/spatial_noout_params.json).
+
+## 14b. INT16 variant — software validation + first board run
+
+Software workflow: `test_acetone_int16.py` (repo root) reproduces static fp32
+preparation → constant folding → Aidge load check → int16 QDQ (all 7 Convs,
+calibration 100 train tiles, percentile; Conv outputs and GDN `Pow/Sqrt/Div/Mul`
+stay float32), then generates the hardware headers. Aidge `PTQ` itself has no
+strategy for `Sqrt`/`Div` (and `Pow`), so int16 calibration uses ORT QDQ
+(`~/Aidge/int16_work/` holds the sweep/scripts; Aidge/ACETONE remain the
+fp32/fp16 export path).
+
+### Software results (`encoder_allconv16_noout.onnx`)
+
+| variant | 20 tiles PSNR | 100 tiles PSNR / SSIM | full 1,248 PSNR / SSIM | full LC02 mean/median |
+|---|---:|---:|---:|---:|
+| fp32 | 40.266 | 40.796 / 0.9630 | 37.812 / 0.9499 | 1026 / 985 B |
+| int8 spatial (previous) | 40.145 | 40.573 / 0.9608 | 37.543 / 0.9482 | 1049 / 1010 B |
+| **int16 all convs, float outputs** | **40.238** | **40.788 / 0.9630** | **37.770 / 0.9499** | **1026 / 985 B** |
+
+- ΔPSNR **−0.042 dB**, SSIM unchanged, LC02 packet unchanged.
+- Int16 weights ≈ **7.01 MB** (same as fp16; no halving), plus metadata blob
+  total **7,020,216 B**; float32 workspace **6,262,784 B** (+48 KiB input copy).
+- Hardware design (`locod_test_encoder_modelInt16/`): all 7 Convs int16×int16,
+  int32 accumulators with per-product right-shift `ACC_SHIFT=8` (rounding) and
+  out-scale ×256 (int64 accumulators were replaced because Bambu generated a
+  64-bit external memory bus and Vivado failed with width mismatch);
+  `qtile[27648]` int16 + `acc[1024]` int32 in BRAM under LSS; GDN float32.
+- Desktop golden tile: PSNR 42.8949 dB / SSIM 0.95735, rounded latents equal
+  to ORT int16, Rice 863 B / LC02 468 B.
+
+### Board result — `0300724_012.png`
+
+| metric | fp16 tiled | int16 |
+|---|---:|---:|
+| FPGA time / tile | 53.76 s | **26.45 s (2.03× faster)** |
+| PSNR / SSIM | 34.44 dB / 0.9478 | **34.43 dB / 0.9477** |
+| Rice / LC02 packet | 1615 / 1405 B | **1615 / 1405 B** |
+| PS pack Rice / LC02 | 2.0 / 6.1 ms | **2.08 / 6.12 ms** |
+
+Vivado 2026.1 implementation: LUT **26,991 (50.73 %)**; FF **28,099 (26.41 %)**;
+BRAM **17 (12.14 %)**; DSP **18 (8.18 %)**; power **1.798 W** (dynamic 1.652 W,
+static 0.146 W), junction 45.7 °C. **Timing NOT met: WNS −0.489 ns, TNS
+−68.071 ns, 475 failing endpoints** — the board produced correct latents on
+this tile, but this build must be pipelined/timed before being reported as
+timing-clean.
+
+## 15. CPU-only ARM baseline and optimization findings
+
+`locod_test_encoder_modelFp16/main.c` (CPU-only benchmark, written as
+`main_optimization1.c` and renamed on the board; host-only, includes
+`locod_host.h`, no `locod.h`/`FPGA()` call, direct `forward(p,&r)`; the fp16
+hardware driver was preserved as `main_holdon.c`) compiled with `locod.sh`
+(PetaLinux `arm-xilinx-linux-gnueabi-gcc -O2 -mcpu=cortex-a9 -mfpu=neon
+-mfloat-abi=hard`) on the PYNQ-Z2:
+
+| path | time / 64×64 tile | notes |
+|---|---:|---|
+| fp32 untiled PL | 327.26 s | baseline |
+| fp16 untiled PL | 337.56 s | half memory |
+| fp16 tiled + BRAM PL | 53.76 s | 6.1× vs fp32, 20 BRAM, 4 DSP |
+| **ARM CPU-only, same tiled fp16 kernel** | **7.96 s** | same packets/quality; 6.75× faster than fp16 PL |
+| int16 PL | 26.45 s | 2.03× vs fp16 PL; 18 DSP; **WNS −0.489 ns** |
+| competitor (reference) | 0.25 s | int8 + CPU/FPGA split, 101 B / 31.4 dB |
+
+- CPU and PL are both ~13.5–14 cycles/MAC; the CPU wins mainly on **650 MHz vs
+  100 MHz** + VFP/NEON, so PL soft-float parallelism (Priority 2) or DSP/fixed
+  point is needed for the PL to beat the CPU.
+- Further non-int8 levers: accumulator splitting/unrolling, GDN fusion +
+  inverse-sqrt, paired fp16 loads/wider bus, weight-stationary tiling, PL clock
+  after pipelining. Current int16 blocker: negative setup slack.
+
+## 16. INT8 spatial + CPU/FPGA split architecture (new folder)
+
+`locod_test_encoder_modelInt8Split/` (isolated, fp16/int16 dirs untouched)
+implements the chosen route to competitor latency: int8 spatial convs on the
+big MAC budget + CPU/NEON GDN, bit-exact integer accumulation shared by CPU
+and PL.
+
+- Model: `~/Aidge/int8_work/model/encoder_spatial_noout.onnx`
+  (full-set 37.543 dB / 0.9482, LC02 1049 B mean).
+- `gen_params_int8.py` extracts:
+  - spatial conv0/2/4/6 int8 weights reordered `[Cin,5,5,Cout]`, packed
+    4/word (3,393,600 B + 7,200 B metadata = **3,400,800 B** PL blob);
+  - per-channel combined scale `act_scale*weight_scale`, float biases,
+    act scale/zp;
+  - GDN conv1/3/5 float weights reordered `[Cin,Cout]` + float biases.
+- `kernel_cpu.c`: scalar reference + ARM NEON paths:
+  - `spatial_tile_neon`: 16 output channels x 2 pixels, int8 load, widen,
+    `vmlal_s16` -> 8 int32x4 accumulators, exact int32 accumulation;
+  - `gdn_conv1x1_neon`: 16 channels x 2 pixels `vmlaq_n_f32`;
+  - elementwise float32 GDN on CPU.
+- Desktop validation (`bin/run_encoder` x86, 0.288 s forward):
+  - golden `0300724_000`: **rounded latents identical to ORT** (max diff
+    6.1e-5), 42.8396 dB / 0.9516, Rice 888 B / **LC02 514 B**;
+  - dense `0300724_012`: C 34.17 dB / 0.9448 vs ORT 34.14 / 0.9447 (15/5120
+    rounded latents differ; exact-integer accumulation is the CPU/PL
+    bit-exact reference).
+- **Board CPU/NEON result — `0300724_012.png`:**
+  - CPU forward **1.228601 s** (vs 7.961 s old fp16 scalar CPU = 6.5x faster),
+    PS pack Rice 2.121 ms / LC02 6.090 ms;
+  - Rice 1636 B / LC02 1425 B, identical latents after unpack,
+    **34.17 dB / 0.9448** (matches desktop C).
+- **Split implementation added in the same folder:**
+  - `accel.c` shared 64-lane PL spatial-conv engine (16 output channels x 4
+    output pixels; one code site for all 4 spatial layers selected by
+    `param->layer`, output channel range `[c_start,c_end)`); 4 packed weight
+    word loads shared across 4 pixels per 64 MACs; ~64 16x16 multipliers total.
+  - `main.c` split driver: each spatial layer starts PL `[0,pl_ch)` async,
+    CPU computes `[pl_ch,cout)` concurrently, waits, then runs CPU GDN;
+    runtime split percentage argument (`./locod-cpu img [cpu|pct]`, default 67).
+  - Desktop split simulation is bit-identical to full CPU on golden and dense
+    tiles (`maxdiff 0.0`).
+
+## 17. Split PL build + board run — timing clean, bit-exact, but AXI-read bound
+
+Vivado 2026.1 implementation (shared 64-lane engine, 16ch x 4px):
+
+| metric | previous int16 | this int8 split |
+|---|---:|---:|
+| LUT | 26,991 (50.7 %) | **20,837 (39.17 %)** |
+| FF | 28,099 (26.4 %) | **26,919 (25.30 %)** |
+| BRAM | 17 (12.1 %) | **8 (5.71 %)** |
+| DSP48E1 | 18 | **96 (43.64 %)** |
+| WNS / TNS | −0.489 ns / −68.07 ns | **+0.073 ns / 0.000 (MET)** |
+| WHS / THS | — | +0.027 ns / 0.000 (MET) |
+| power | 1.798 W | **1.724 W** |
+
+Board PYNQ-Z2 (`./locod-cpu 0300724_012.png 67`):
+
+- **Correct/bit-exact:** Rice 1636 B / LC02 1425 B, identical latents after
+  unpack, **34.17 dB / 0.9448** — same as full CPU and previous split result.
+- Latency per layer (PL 67 %, CPU 33 % concurrent):
+  - layer 0: total 293 ms (PL wait 279 ms, CPU 13 ms)
+  - layer 2: total **4022 ms** (PL wait 3777 ms, CPU 244 ms)
+  - layer 4: total 1002 ms (PL wait 940 ms, CPU 61 ms)
+  - layer 6: total 400 ms (PL wait 375 ms, CPU 24 ms)
+  - total **6.56 s**, CPU spatial sum **0.342 s**.
+- **Bottleneck:** the PL is not compute-bound — 64 lanes wait on external
+  weight reads. LoCod's `master_memory_ctrl` is AXI4-Lite single-beat, about
+  **~38 cycles per 32-bit external read**; 4 packed weight-word reads per
+  64 MAC group gives `4*38/64 ≈ 2.4 cycles/MAC` (≈ 8.1 s full spatial),
+  matching the measurement. Also the memory controller/LSS local reads add
+  overhead. To make PL beat CPU, weights must be cached/streamed into local
+  BRAM once per channel block (or otherwise reduce external reads by >10x);
+  current PL is kept for correctness/timing and can be disabled with pct=0.
+
+## 18. Dual-core CPU + NEON inner-loop tuning (prepared)
+
+`main.c` / `kernel_cpu.c` in `locod_test_encoder_modelInt8Split/`:
+
+- two ARM threads split CPU work:
+  - layers 2/4 split spatial tiles (16/4 tiles -> 8/4 + 8/4), layers 0/6 split
+    output-channel blocks of 16 (thread count safe, disjoint outputs);
+  - GDN stages split pixels in half (all elementwise ops are per-pixel disjoint).
+- hot NEON functions marked `optimize("O3")`; `ww=0..4` tap loop manually
+  unrolled in `spatial_tile_neon`; `load_patch_q` also O3.
+- `cpu` or `pct=0` mode uses a cached local arena (no `/dev/mem` uncached
+  workspace, no PL startup), same as the original 1.2286 s CPU benchmark;
+  `pct>0` keeps the shared `/dev/mem` workspace + PL split path.
+- `~/Aidge/LoCod/locod-core/Makefile` `LDLIBS` changed to `-lm -lpthread`.
+- Desktop dual-core x86 forward: **0.288 s -> 0.135 s** (2.1x), split
+  simulation still bit-identical (`maxdiff 0.0`) on golden/dense.
+- Board dual-core benchmark pending (`locod.sh --no-hard` CPU rebuild; back up
+  `locod-output/fpga.bin` first because locod.sh clears locod-output).
+
 ### Files
 
 | file | role |
@@ -340,13 +523,18 @@ outside Linux:
 | `locod_test_encoder_model/main.c` | fp32 PS driver (latents, packet, timing) |
 | `locod_test_encoder_model/accel.c` | fp32 `forward()` — HLS kernel |
 | `locod_test_encoder_model/io.h` | fp32 structs, weight layout, offsets |
-| `locod_test_encoder_modelFp16/main.c` | fp16 PS driver (7.01 MB weights, 3.13 MB workspace), now packs LC01 + LC02 |
+| `locod_test_encoder_modelFp16/main.c` | currently the CPU-only ARM benchmark (was `main_optimization1.c`); host-only, no `FPGA()` call |
+| `locod_test_encoder_modelFp16/main_holdon.c` | fp16 hardware PS driver (7.01 MB weights, 3.13 MB workspace), packs LC01 + LC02 |
 | `locod_test_encoder_modelFp16/main2.c` | same driver with `DMA_BASE_ADDR 0x1E000000u` for `mem=480M` |
 | `locod_test_encoder_modelFp16/accel.c` | fp16-storage `forward()` with packed 32-bit DDR access + BRAM tiling |
 | `locod_test_encoder_modelFp16/io.h` | fp16 layout and sizes |
 | `locod_test_encoder_modelFp16/params.h` | fp16 constants as `uint16_t` bit patterns |
 | `locod_test_encoder_modelFp16/packet_codec.{c,h}` | Rice packet codec (LC01, untouched) |
 | `locod_test_encoder_modelFp16/packet_codec_cdf.{c,h}` | Laplace + range coder (LC02) |
+| `locod_test_encoder_modelFp16/main_orig.c` | original fp16 driver before CPU-benchmark split |
+| `locod_test_encoder_modelInt16/` | int16 hardware port: `accel.c`, `io.h`, `params_int16.h`, `main.c`, license, codecs (board result: 26.45 s/tile, 18 DSP, WNS −0.489 ns) |
+| `locod_test_encoder_modelInt8Split/` | new int8 spatial + CPU/NEON split port: `gen_params_int8.py`, `kernel_cpu.c`, `main.c`, `params_int8.h`, `io.h`, `validate_latents.py` |
+| `test_acetone_int16.py` | reproducible int16 workflow (prepare → fold → QDQ → eval → headers) |
 | `Ground_station/packet_codec_cdf.py` | Python LC02 pack/unpack (matches C byte-for-byte) |
 | `Ground_station/compare_codecs.py` | LC01 vs LC02 comparison on saved files |
 | `test_acetone_fp16.py` | fp16 ACETONE export validation |
