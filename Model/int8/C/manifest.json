@@ -1,0 +1,25 @@
+{
+  "candidate": "C",
+  "description": "g_a: 7-bit act, per-tensor weights; g_s: full 8-bit act, per-tensor weights",
+  "timestamp": "2026-12-19T20:59:07",
+  "g_a": {
+    "size_bytes": 1455030,
+    "output_shape": [
+      1,
+      192,
+      8,
+      8
+    ],
+    "file": "/content/drive/MyDrive/int8_factorized_prior_results/candidates/C/g_a_analysis.onnx"
+  },
+  "g_s": {
+    "size_bytes": 1454517,
+    "output_shape": [
+      1,
+      3,
+      128,
+      128
+    ],
+    "file": "/content/drive/MyDrive/int8_factorized_prior_results/candidates/C/g_s_synthesis.onnx"
+  }
+}
