@@ -1,0 +1,28 @@
+[
+  {
+    "layer": 2,
+    "cin": 128,
+    "cout": 128,
+    "w_off_bytes": 0,
+    "w_off_word": 0,
+    "meta_osc": 204800,
+    "meta_bias": 204928,
+    "meta_as": 205056,
+    "meta_az": 205057,
+    "act_scale": 0.008996407501399517,
+    "act_zp": 141
+  },
+  {
+    "layer": 4,
+    "cin": 128,
+    "cout": 128,
+    "w_off_bytes": 409600,
+    "w_off_word": 102400,
+    "meta_osc": 205058,
+    "meta_bias": 205186,
+    "meta_as": 205314,
+    "meta_az": 205315,
+    "act_scale": 0.028613178059458733,
+    "act_zp": 149
+  }
+]

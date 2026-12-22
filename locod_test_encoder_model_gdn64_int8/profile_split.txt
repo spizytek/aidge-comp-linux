@@ -1,0 +1,6 @@
+image: ../DataSet/test/0300724_000.png
+runs: 3
+PL time (conv2+conv4): 64.349 ms
+PS time (rest stages): 33.594 ms
+Total execution time : 97.944 ms
+split vs CPU reference: max|diff|=0.000e+00 max_rel=0.000e+00

@@ -1,0 +1,39 @@
+{
+  "candidate": "gdn64_qdq_noout",
+  "input": [
+    1,
+    3,
+    64,
+    64
+  ],
+  "g_a": {
+    "size_bytes": 1669501,
+    "output_shape": [
+      1,
+      192,
+      4,
+      4
+    ],
+    "file": "g_a_analysis.onnx"
+  },
+  "g_s": {
+    "size_bytes": 1666309,
+    "output_shape": [
+      1,
+      3,
+      64,
+      64
+    ],
+    "file": "g_s_synthesis.onnx"
+  },
+  "metrics": {
+    "fp32_test_psnr_db": 33.05,
+    "fp32_test_bpp": 1.3455,
+    "int8_noout_val_psnr_db": 30.51,
+    "int8_noout_val_bpp": 1.3761,
+    "int8_noout_test_psnr_db": 30.74,
+    "int8_noout_test_bpp": 1.3623
+  },
+  "strategy": "int8 per-channel weights + int8 input activations on spatial convs, int32 accumulation, float32 conv outputs and GDN",
+  "description": "64x64 GDN student (N=128, M=192), warm-started from CompressAI quality=5 and distilled from quality=8 teacher on Aidge DataSet; ONNX Runtime QDQ INT8 on 5x5 spatial Conv/ConvTranspose layers with GDN kept float32 and spatial_noout bypass (float conv outputs)."
+}

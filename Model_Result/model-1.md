@@ -544,3 +544,156 @@ Board PYNQ-Z2 (`./locod-cpu 0300724_012.png 67`):
 | `FPGA_latents/model3_encoder_tile/` | current dense tile `0300724_012` board latents + Rice 1615 B + LC02 1405 B (golden tiled was 864 B/42.89 dB) |
 | `Ground_station/compute_score.py` | ground decoder + PSNR/SSIM for raw/Rice/LC02, 4-panel figure |
 | `Ground_station/packet_codec.py` | Python LC01 unpacker (unchanged) |
+## 19. Model GDN64 INT8 — distilled 64×64 factorized prior + PL conv2/conv4 split
+
+Added 2026-12-22. Full standalone report: `Model_Result/model_gdn64_int8.md`.
+
+### 19.1 Training / quantization
+
+- **Dataset:** `DataSet/train` (9,632 PNG) / `DataSet/test` (1,248 PNG), 64×64 RGB
+  (Aidge dataset instead of CIFAR-10).
+- **Teacher:** `bmshj2018_factorized(quality=8, pretrained=True)` → N=192, M=320,
+  35.15 dB global / 2.1096 bpp on test (per-batch avg 36.71 dB).
+- **Student:** `FactorizedPrior(N=128, M=192)` with **GDN kept float32**
+  (ReLU replacement was dropped), warm-started from CompressAI `quality=5`
+  pretrained weights (exact N=128/M=192 GDN architecture).
+- **Distillation:** `lmbda=0.18`, `kd_weight=0.1`, FP32 LR `2e-4`, 120 FP32 epochs.
+  - FP32 student test: **33.05 dB @ 1.3455 bpp**.
+- **INT8 PTQ:** ONNX Runtime QDQ static quantization on the **4 spatial 5×5 Convs
+  only** (`spatial_noout`: int8 per-channel weights + uint8 per-tensor input
+  activations, float32 Conv outputs; float32 GDN). Calibration: 100 train images,
+  MinMax. QAT with float-GDN islands was tried and rejected (latent BPP blew up).
+
+| Variant | PSNR | BPP | Notes |
+|---|---:|---:|---|
+| FP32 GDN student | 33.05 dB | 1.3455 | test |
+| QDQ with Conv output quant | 30.60 dB | 1.3626 | test |
+| **QDQ spatial_noout (final)** | **30.74 dB** | **1.3623** | test; val 30.51 dB / 1.3761 bpp |
+| Teacher quality=8 | 35.15 dB global | 2.1096 | reference |
+
+Earlier ReLU student baseline (lambda=0.013) was 27.84 dB @ 0.5086 bpp test.
+
+### 19.2 Exported models and C reference
+
+- `Model/int8/gdn64_qdq_noout/g_a_analysis.onnx` — `[1,192,4,4]` (1,669,501 B)
+- `Model/int8/gdn64_qdq_noout/g_s_synthesis.onnx` — `[1,3,64,64]` (1,666,309 B)
+- `Model/int8/gdn64_qdq_noout/manifest.json`
+- Root copies: `Model/g_a_analysis_noout.onnx`, `Model/g_s_synthesis_noout.onnx`
+- `test_acetone_gdn64_int8.py` → `output_acetone_gdn64_int8/export/g_a_gdn64_int8.{c,h}`.
+  **Why a custom C generator instead of ACETONE:** Aidge can load the QDQ graph,
+  but `QuantizeLinear`/`DequantizeLinear` (and the per-channel `axis` attribute)
+  are loaded only as `GenericOperator` with no compute-dims/forward/backend
+  implementation. Consequently CPU constant folding fails with
+  `RuntimeError: forward() not implemented yet for operator of type DequantizeLinear`,
+  and ACETONE compile fails with
+  `missing or invalid registrar key: "export_acetone" for registrable object
+  N5Aidge8Round_OpE` (only `cpu` and `export_cpp` keys are available — QDQ,
+  Cast/Round and mixed float-GDN ops have no ACETONE lowering). The ACETONE
+  exporter was also built for fp32/fp16 graphs, not int8 QDQ. Therefore
+  `test_acetone_gdn64_int8.py` keeps Aidge only for the model load/check and
+  generates the exact mixed int8-spatial / float32-GDN C directly from the QDQ
+  parameters (same approach as `lc03/gen_modelA_int8_c.py` for the older ReLU
+  Model A encoder), then compiles it with gcc and validates against ONNX Runtime.
+
+### 19.3 LoCod PS/PL split (`locod_test_encoder_model_gdn64_int8/`)
+
+- **PL (one accelerator, layer 2/4 selected by `param->layer`):**
+  - `conv2`: q1 uint8 `[128,32,32]` → f1 float `[128,16,16]`
+  - `conv4`: q2 uint8 `[128,16,16]` → f2 float `[128,8,8]`
+  - 16 output channels × 4 pixels = 64 int8 MAC lanes (`MAC16`).
+  - Input q1/q2 cached in local BRAM (131 KB max) and each 16-channel weight
+    block (51.2 KB) cached per output-channel block; full 819,200 B weight blob
+    (821,264 B with metadata) stays in DDR and is streamed.
+  - `io.h` workspace: F1 @0 (131,072 B), Q1 @131,072 (131,072 B),
+    Q2 @262,144 (32,768 B), F2 @294,912 (32,768 B), WS_SIZE=327,680 B.
+- **PS (ARM Cortex-A9):** quant input, conv0, GDN0, quant1, GDN1, quant2, GDN2,
+  quant3, conv6, packet codecs.
+  - GDN NEON (`vmlaq_f32` + `vrsqrteq_f32` 2 Newton steps); conv0/conv6 NEON
+    int8 (`vmlal_s16`) from `params_gdn64_cpu.h`.
+- **Critical fixes found on board:**
+  - LoCod `FPGA()` re-runs `init_accelerator_memory()` and advances the DMA
+    address; call it once, then use `cp_param_and_result_to_accel_memory()` +
+    `start_accelerator()` so `param + w_off/ws_off` stays valid.
+  - `__sync_synchronize()` around PL start/wait.
+  - **Bambu AXI byte-load bug:** byte loads from DDR workspace returned lane 0
+    of the 32-bit word for all four byte addresses (constant test inputs masked
+    it). Fixed by reading `uint32_t` words and shifting out bytes into local qbuf.
+
+### 19.4 Board result (PYNQ-Z2, latest loaded bitstream 18:38)
+
+- **Correctness:** `split vs CPU reference max|diff| = 0.000e+00`;
+  debug `conv2 f1 max|diff|=0`, `conv4 f2 max|diff|=0`.
+- Single run (`runs: 1`):
+  - **PL time (conv2+conv4): 548.390 ms**
+  - **PS time (rest stages): 438.309 ms**
+  - **Total execution time: 986.715 ms** (< 1 s)
+- Before optimisation: PL 3296 ms + PS 1356 ms = **4652 ms**; speedup ~4.7×.
+- Local desktop split matched CPU bit-exact throughout.
+
+Bitstream utilization / timing (latest build):
+
+| metric | value |
+|---|---:|
+| LUT | 20,204 / 53,200 (37.98 %) |
+| FF | 25,297 / 106,400 (23.78 %) |
+| BRAM | 48 / 140 RAMB36 (34.29 %) |
+| DSP | 66 / 220 (30.00 %) |
+| power | 1.933 W, junction 47.3 °C |
+| setup timing | **WNS −0.127 ns**, 13 failing endpoints (TNS −0.584 ns) |
+| hold timing | clean (WHS +0.025 ns) |
+
+Outputs (latents + packets) are written by `locod-cpu` to
+`/tmp/{latents.bin,compressed_latents.bin,compressed_latents_cdf.bin}`;
+copied to `FPGA_latents/model_gdn64_int8/`.
+
+### 19.5 Ground-station scoring
+
+Script: `Ground_station/compute_score_gdn64.py` (older Ground_station scripts
+hardcode old model layouts: `compute_score.py` 320×4×4, `compute_score_int8.py`
+192×8×8 128×128 + scale 0.4879, `decode_compare_latent.py` model2 320×4×4,
+`compare_codecs.py` 320×16).
+
+```bash
+cd ~/Aidge/aidge-comp-linux/Ground_station
+~/Aidge/venv/bin/python compute_score_gdn64.py
+```
+
+Defaults: decoder `Model/int8/gdn64_qdq_noout/g_s_synthesis.onnx`; latents
+`FPGA_latents/model_gdn64_int8/{latents.bin,compressed_latents.bin,compressed_latents_cdf.bin}`;
+image `DataSet/test/0300724_000.png`; outputs directly in `Ground_station/`:
+`comparison_gdn64_int8.png`, `recon_gdn64_raw.png`, `recon_gdn64_lc01.png`,
+`recon_gdn64_lc02.png`.
+
+Golden tile `0300724_000.png`:
+
+```text
+LC01 657 B  identical q vs raw: True
+LC02 487 B  identical q vs raw: True
+raw / LC01 / LC02  PSNR 37.96 dB  SSIM 0.8604
+LC01 Rice: 1.28 bpp (18.7:1 vs raw)
+LC02 Laplace+range: 0.95 bpp (25.2:1 vs raw)
+```
+
+37.96 dB is the single golden tile; full 1000-image test average is 30.74 dB.
+LC01/LC02 roundtrip latents are identical (`mismatches = 0/3072`).
+
+Dense tile `0300724_012.png` (board + ground-station verification):
+
+- **Board:** PL 548.425 ms, PS 417.804 ms, **Total 966.246 ms**;
+  split vs CPU reference `max|diff| = 0`.
+- **Packets:** LC01 1159 B (2.26 bpp, 10.6:1), LC02 876 B (1.71 bpp, 14.0:1),
+  both unpack with 0/3072 mismatches.
+- **Ground-station decode:** **PSNR 29.72 dB, SSIM 0.8498** (raw / LC01 / LC02
+  identical), saved as `Ground_station/comparison_gdn64_int8_0300724_012.png`.
+
+### 19.6 New files
+
+| file | role |
+|---|---|
+| `test_acetone_gdn64_int8.py` | QDQ model → mixed int8/float-GDN C reference generator + validation |
+| `output_acetone_gdn64_int8/` | generated C reference, results.json |
+| `Model/int8/gdn64_qdq_noout/` | final QDQ ONNX g_a/g_s + manifest |
+| `locod_test_encoder_model_gdn64_int8/` | split port: `main.c`, `accel.c`, `kernel_cpu_gdn64.c`, `g_a_gdn64_int8.c/.h`, `gen_params_gdn64_pl.py`, `params_gdn64_pl.h`, `params_gdn64_cpu.h`, `io.h`, packet codecs, `README.md` |
+| `Ground_station/compute_score_gdn64.py` | scorer for GDN64 192×4×4 latents / paired decoder |
+| `Ground_station/comparison_gdn64_int8.png`, `recon_gdn64_*.png` | golden-tile scoring outputs |
+| `FPGA_latents/model_gdn64_int8/` | board latents + LC01/LC02 packets |

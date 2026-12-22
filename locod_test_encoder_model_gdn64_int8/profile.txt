@@ -1,0 +1,27 @@
+image: ../DataSet/test/0300724_000.png
+input: 12288 floats (3x64x64), output: 3072 floats (192x4x4)
+reference self-check max|diff| = 0.000e+00
+
+=== average timing over 10 runs ===
+stage                                   ms       %    GMAC/s       MACs    W_bytes
+quant input (3x64x64 -> u8)          0.079    0.1%      0.00          0          0
+conv0  (3->128, 64->32, 5x5s2)       7.988    5.9%      1.23    9830400      10624
+gdn0   (128ch, 32x32, f32)           4.794    3.5%      3.50   16777216      66048
+quant 1 (128x32x32 -> u8)            1.520    1.1%      0.00          0          0
+conv2  (128->128, 32->16, 5x5s2)    85.027   62.8%      1.23  104857600     410624
+gdn1   (128ch, 16x16, f32)           0.718    0.5%      5.84    4194304      66048
+quant 2 (128x16x16 -> u8)            0.401    0.3%      0.00          0          0
+conv4  (128->128, 16->8, 5x5s2)     15.578   11.5%      1.68   26214400     410624
+gdn2   (128ch, 8x8, f32)             0.169    0.1%      6.20    1048576      66048
+quant 3 (128x8x8 -> u8)              0.086    0.1%      0.00          0          0
+conv6  (128->192, 8->4, 5x5s2)      19.096   14.1%      0.51    9830400     615936
+TOTAL (profiled sum)               135.455  100.0%      1.28  172752896           
+WALL total                         135.456 ms  (135.456 ms / run)
+total MACs: 172752896 (172.75 M), spatial conv share: 87.3%
+
+latents[0..7]: 0.378315 -0.828352 0.510725 -0.043349 0.943423 -0.235659 -2.809777 -0.176547
+wrote /tmp/latents.bin (12288 B)
+LC01 packet: 657 B (1.28 bpp, 18.7:1 vs raw), pack 0.094 ms
+LC02 packet: 487 B (0.95 bpp, 25.2:1 vs raw), pack 0.216 ms
+LC01 unpack OK, mismatches = 0/3072
+LC02 unpack OK, mismatches = 0/3072
