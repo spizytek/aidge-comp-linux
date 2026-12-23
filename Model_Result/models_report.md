@@ -548,6 +548,14 @@ Board PYNQ-Z2 (`./locod-cpu 0300724_012.png 67`):
 
 Added 2026-12-22. Full standalone report: `Model_Result/model_gdn64_int8.md`.
 
+![GDN64 INT8 architecture](gdn64_int8_architecture.png)
+
+*Verified layer diagram (`Model_Result/make_gdn64_architecture.py`) showing
+the encoder (`g_a_analysis.onnx`) PS/PL split and paired decoder
+(`g_s_synthesis.onnx`): 4 spatial 5×5 Conv/ConvTranspose layers per side with
+int8 weights + uint8 activations and float32 outputs, 3 float32 GDN blocks per
+side, 192×4×4 latent rounded to integers for LC01/LC02 packets.*
+
 ### 19.1 Training / quantization
 
 - **Dataset:** `DataSet/train` (9,632 PNG) / `DataSet/test` (1,248 PNG), 64×64 RGB
