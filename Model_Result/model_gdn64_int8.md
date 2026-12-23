@@ -242,7 +242,7 @@ and averaged with equal 25% weights into a 0–100 composite score.
 Outputs: `FPGA_latents/model_gdn64_int8_batch/best20.csv`, `best20.json`,
 `best40.csv`, `best40.json`, contact sheets `best20_contact_sheet.png` and
 `best40_contact_sheet.png` under `batch_image/`. Top-40 comparison images are
-also embedded in `Model_Result/model-1.md` and stored under
+also embedded in `Model_Result/models_report.md` and stored under
 `Model_Result/best40/`.
 
 | # | stem | score | PSNR (dB) | SSIM | total (ms) | LC01 (B) | LC02 (B) |
