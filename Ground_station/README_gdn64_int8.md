@@ -42,6 +42,9 @@ Dense tile `0300724_012.png`:
 Full model / split / board documentation:
 `../Model_Result/model_gdn64_int8.md`
 
+Model reproduction (training → export → final ONNX): see
+`../Model/int8/gdn64_qdq_noout/reproduce/README.md`.
+
 ## Fetching board batch results on the PC
 
 After running `batch_test_board.py` on the board, pull `/tmp/results` into

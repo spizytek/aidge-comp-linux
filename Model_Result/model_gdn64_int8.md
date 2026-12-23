@@ -57,6 +57,12 @@ earlier comparison and ~31 dB at ~1.36 bpp.
   output `[batch,3,64,64]` (1,664,522 B on disk)
 - `Model/int8/gdn64_qdq_noout/manifest.json`
 - Root copies: `Model/g_a_analysis_noout.onnx`, `Model/g_s_synthesis_noout.onnx`
+- **Reproduction bundle:** `Model/int8/gdn64_qdq_noout/reproduce/` contains the
+  training/export scripts, the actual epoch-120 FP32 checkpoint
+  (`kd_q8_gdn_q5/kd_fp32_resume.pt`), MINOS job records and step-by-step
+  regeneration instructions — see
+  **`Model/int8/gdn64_qdq_noout/reproduce/README.md`**. Note: the final ONNX
+  files come from `kd_fp32_resume.pt`, not from the later QAT checkpoint.
 - C reference generator: `test_acetone_gdn64_int8.py` → `output_acetone_gdn64_int8/export/g_a_gdn64_int8.{c,h}`.
   Note — why ACETONE cannot generate the C here: Aidge loads the QDQ graph but
   turns `QuantizeLinear`/`DequantizeLinear` (and per-channel `axis`) into

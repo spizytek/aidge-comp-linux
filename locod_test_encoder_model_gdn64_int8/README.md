@@ -7,6 +7,9 @@ Split execution for the GDN64 INT8 encoder (`Model/int8/gdn64_qdq_noout`):
 - **PS (ARM CPU):** quant input, conv0, GDN0, quant1, GDN1, quant2, GDN2,
   quant3, conv6, and LC01/LC02 packet codecs.
 
+Model reproduction (training → export → final ONNX): see
+`../Model/int8/gdn64_qdq_noout/reproduce/README.md`.
+
 ## Files
 - `main.c` — split driver + per-stage profiler, self-check against full CPU.
 - `accel.c` — PL conv2/conv4 accelerator (shared code site; 16 ch × 4 px ×

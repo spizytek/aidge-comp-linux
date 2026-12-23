@@ -589,6 +589,11 @@ Earlier ReLU student baseline (lambda=0.013) was 27.84 dB @ 0.5086 bpp test.
 - `Model/int8/gdn64_qdq_noout/g_s_synthesis.onnx` — `[batch,192,4,4]` → `[batch,3,64,64]` (1,664,522 B on disk)
 - `Model/int8/gdn64_qdq_noout/manifest.json`
 - Root copies: `Model/g_a_analysis_noout.onnx`, `Model/g_s_synthesis_noout.onnx`
+- **Reproduction bundle:** `Model/int8/gdn64_qdq_noout/reproduce/` contains
+  the training/export scripts, epoch-120 checkpoint
+  (`kd_q8_gdn_q5/kd_fp32_resume.pt`), MINOS job records and instructions — see
+  **`Model/int8/gdn64_qdq_noout/reproduce/README.md`** (final ONNX is derived
+  from `kd_fp32_resume.pt`, not the QAT checkpoint).
 - `test_acetone_gdn64_int8.py` → `output_acetone_gdn64_int8/export/g_a_gdn64_int8.{c,h}`.
   **Why a custom C generator instead of ACETONE:** Aidge can load the QDQ graph,
   but `QuantizeLinear`/`DequantizeLinear` (and the per-channel `axis` attribute)
@@ -726,6 +731,7 @@ Dense tile `0300724_012.png` (board + ground-station verification):
 | `test_acetone_gdn64_int8.py` | QDQ model → mixed int8/float-GDN C reference generator + validation |
 | `output_acetone_gdn64_int8/` | generated C reference, results.json |
 | `Model/int8/gdn64_qdq_noout/` | final QDQ ONNX g_a/g_s + manifest |
+| `Model/int8/gdn64_qdq_noout/reproduce/` | reproduction bundle (training/export scripts, epoch-120 checkpoint, job records, README) |
 | `locod_test_encoder_model_gdn64_int8/` | split port: `main.c`, `accel.c`, `kernel_cpu_gdn64.c`, `g_a_gdn64_int8.c/.h`, `gen_params_gdn64_pl.py`, `params_gdn64_pl.h`, `params_gdn64_cpu.h`, `io.h`, packet codecs, `README.md` |
 | `Ground_station/compute_score_gdn64.py` | scorer for GDN64 192×4×4 latents / paired decoder |
 | `Ground_station/comparison_gdn64_int8.png`, `recon_gdn64_*.png` | golden-tile scoring outputs |
