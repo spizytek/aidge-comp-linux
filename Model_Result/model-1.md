@@ -697,3 +697,84 @@ Dense tile `0300724_012.png` (board + ground-station verification):
 | `Ground_station/compute_score_gdn64.py` | scorer for GDN64 192×4×4 latents / paired decoder |
 | `Ground_station/comparison_gdn64_int8.png`, `recon_gdn64_*.png` | golden-tile scoring outputs |
 | `FPGA_latents/model_gdn64_int8/` | board latents + LC01/LC02 packets |
+
+### 19.7 Board batch analysis — top 20 images
+
+351 valid images were fetched from the PYNQ-Z2 batch
+(`FPGA_latents/model_gdn64_int8_batch/`) and scored: mean PSNR **32.323 dB**,
+mean SSIM 0.8588, mean total time **976.3 ms** (PL ≈ 547.6 ms nearly
+constant, PS 411.8–471.6 ms), mean LC01 **944.1 B**, mean LC02 **713.0 B**.
+
+Ranking tool: `Ground_station/rank_gdn64_batch.py` merges `batch_scores.csv`
+with board timings from `logs/<stem>.log` and computes an equal-weight
+min-max composite (0–100) over PSNR (higher better), total execution time
+(lower better), LC01 bytes and LC02 bytes (lower better). Outputs:
+`FPGA_latents/model_gdn64_int8_batch/best20.csv`, `best20.json`, and
+`batch_image/best20_contact_sheet.png`.
+
+| # | stem | score | PSNR (dB) | SSIM | total (ms) | LC01 (B) | LC02 (B) |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | 0301839_018 | 95.50 | 41.58 | 0.7978 | 970.3 | 502 | 230 |
+| 2 | 0301839_013 | 95.46 | 41.08 | 0.8120 | 967.0 | 520 | 243 |
+| 3 | 0301839_017 | 92.85 | 40.66 | 0.8322 | 968.9 | 535 | 275 |
+| 4 | 0300729_022 | 90.02 | 39.44 | 0.8159 | 963.5 | 576 | 363 |
+| 5 | ARC-2010-ACD10-0054-011_011 | 89.67 | 38.45 | 0.8929 | 968.7 | 540 | 296 |
+| 6 | 0301839_023 | 87.05 | 40.30 | 0.8548 | 980.8 | 537 | 289 |
+| 7 | 0300724_020 | 86.13 | 38.60 | 0.8671 | 961.8 | 625 | 443 |
+| 8 | GSFC_20171208_Archive_e000362_003 | 85.78 | 37.81 | 0.8803 | 963.3 | 603 | 424 |
+| 9 | ARC-2010-ACD10-0054-011_000 | 84.94 | 37.20 | 0.8864 | 963.1 | 617 | 418 |
+| 10 | ARC-2010-ACD10-0054-011_013 | 84.65 | 38.09 | 0.8974 | 973.0 | 589 | 348 |
+| 11 | GSFC_20171208_Archive_e000278_004 | 83.00 | 36.45 | 0.8152 | 963.3 | 626 | 444 |
+| 12 | GSFC_20171208_Archive_e000362_021 | 82.89 | 37.79 | 0.8647 | 972.4 | 592 | 403 |
+| 13 | 0300724_013 | 82.76 | 38.66 | 0.8641 | 973.0 | 612 | 415 |
+| 14 | 0300724_023 | 81.52 | 38.14 | 0.8701 | 970.0 | 638 | 456 |
+| 15 | 0301839_014 | 81.43 | 37.38 | 0.8886 | 967.5 | 662 | 442 |
+| 16 | ARC-2010-ACD10-0054-011_018 | 81.13 | 36.83 | 0.8856 | 964.5 | 665 | 471 |
+| 17 | GSFC_20171208_Archive_e000439_017 | 80.74 | 36.75 | 0.8322 | 966.6 | 647 | 468 |
+| 18 | GSFC_20171208_Archive_e000278_003 | 80.53 | 36.03 | 0.8047 | 968.6 | 625 | 438 |
+| 19 | GSFC_20171208_Archive_e000278_008 | 80.48 | 36.45 | 0.8163 | 966.4 | 649 | 465 |
+| 20 | GSFC_20171208_Archive_e000362_020 | 80.18 | 37.13 | 0.8556 | 971.7 | 626 | 448 |
+
+#### Top 10 image comparisons
+
+Comparison panels show, left to right: original, raw latents decode, LC01 decode and LC02 decode.
+
+##### #1 `0301839_018` — PSNR 41.58 dB, SSIM 0.7978, 970.3 ms, LC01 502 B, LC02 230 B
+
+![Top 1: 0301839_018](best10/comparison_gdn64_int8_0301839_018.png)
+
+##### #2 `0301839_013` — PSNR 41.08 dB, SSIM 0.8120, 967.0 ms, LC01 520 B, LC02 243 B
+
+![Top 2: 0301839_013](best10/comparison_gdn64_int8_0301839_013.png)
+
+##### #3 `0301839_017` — PSNR 40.66 dB, SSIM 0.8322, 968.9 ms, LC01 535 B, LC02 275 B
+
+![Top 3: 0301839_017](best10/comparison_gdn64_int8_0301839_017.png)
+
+##### #4 `0300729_022` — PSNR 39.44 dB, SSIM 0.8159, 963.5 ms, LC01 576 B, LC02 363 B
+
+![Top 4: 0300729_022](best10/comparison_gdn64_int8_0300729_022.png)
+
+##### #5 `ARC-2010-ACD10-0054-011_011` — PSNR 38.45 dB, SSIM 0.8929, 968.7 ms, LC01 540 B, LC02 296 B
+
+![Top 5: ARC-2010-ACD10-0054-011_011](best10/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_011.png)
+
+##### #6 `0301839_023` — PSNR 40.30 dB, SSIM 0.8548, 980.8 ms, LC01 537 B, LC02 289 B
+
+![Top 6: 0301839_023](best10/comparison_gdn64_int8_0301839_023.png)
+
+##### #7 `0300724_020` — PSNR 38.60 dB, SSIM 0.8671, 961.8 ms, LC01 625 B, LC02 443 B
+
+![Top 7: 0300724_020](best10/comparison_gdn64_int8_0300724_020.png)
+
+##### #8 `GSFC_20171208_Archive_e000362_003` — PSNR 37.81 dB, SSIM 0.8803, 963.3 ms, LC01 603 B, LC02 424 B
+
+![Top 8: GSFC_20171208_Archive_e000362_003](best10/comparison_gdn64_int8_GSFC_20171208_Archive_e000362_003.png)
+
+##### #9 `ARC-2010-ACD10-0054-011_000` — PSNR 37.20 dB, SSIM 0.8864, 963.1 ms, LC01 617 B, LC02 418 B
+
+![Top 9: ARC-2010-ACD10-0054-011_000](best10/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_000.png)
+
+##### #10 `ARC-2010-ACD10-0054-011_013` — PSNR 38.09 dB, SSIM 0.8974, 973.0 ms, LC01 589 B, LC02 348 B
+
+![Top 10: ARC-2010-ACD10-0054-011_013](best10/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_013.png)

@@ -41,3 +41,47 @@ Dense tile `0300724_012.png`:
 
 Full model / split / board documentation:
 `../Model_Result/model_gdn64_int8.md`
+
+## Fetching board batch results on the PC
+
+After running `batch_test_board.py` on the board, pull `/tmp/results` into
+`FPGA_latents/model_gdn64_int8_batch/` and score every image with:
+
+```bash
+cd ~/Aidge/aidge-comp-linux/Ground_station
+~/Aidge/venv/bin/python fetch_gdn64_batch.py
+```
+
+This copies the per-image `latents_<stem>.bin`, `compressed_latents_<stem>.bin`,
+`compressed_latents_cdf_<stem>.bin`, `logs/<stem>.log`, and
+`batch_results.csv`/`batch_results.json`, then decodes and scores each image
+(raw / LC01 / LC02) using `Model/int8/gdn64_qdq_noout/g_s_synthesis.onnx`.
+Scoring outputs go to:
+
+- `FPGA_latents/model_gdn64_int8_batch/batch_image/`
+  - `comparison_gdn64_int8_<stem>.png`
+  - `recon_gdn64_<stem>_raw.png`
+  - `recon_gdn64_<stem>_lc01.png`
+  - `recon_gdn64_<stem>_lc02.png`
+- `FPGA_latents/model_gdn64_int8_batch/batch_scores.csv`
+- `FPGA_latents/model_gdn64_int8_batch/batch_scores.json`
+
+Optional flags: `--host`, `--remote-dir`, `--dest`, `--images` (default
+`DataSet/test` for reference originals), `--key`, `--port`, `--skip-existing`,
+`--skip-scored`, `--no-score` (fetch only).
+
+## Ranking the batch (best-N by PSNR / time / LC01 / LC02)
+
+`rank_gdn64_batch.py` merges `batch_scores.csv` with board timings parsed
+from `logs/<stem>.log`, then scores each image with an equal-weight min-max
+composite (0–100): PSNR higher-is-better; total execution time, LC01 bytes
+and LC02 bytes lower-is-better. It writes `best20.csv`, `best20.json` and
+(optionally) a contact sheet under `batch_image/`:
+
+```bash
+cd ~/Aidge/aidge-comp-linux/Ground_station
+~/Aidge/venv/bin/python rank_gdn64_batch.py --top 20 --montage
+```
+
+Optional `--include-ssim` switches to five equal metrics including SSIM;
+`--batch-dir` overrides the default `../FPGA_latents/model_gdn64_int8_batch`.
