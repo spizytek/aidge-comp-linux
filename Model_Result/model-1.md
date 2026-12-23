@@ -735,46 +735,166 @@ min-max composite (0–100) over PSNR (higher better), total execution time
 | 19 | GSFC_20171208_Archive_e000278_008 | 80.48 | 36.45 | 0.8163 | 966.4 | 649 | 465 |
 | 20 | GSFC_20171208_Archive_e000362_020 | 80.18 | 37.13 | 0.8556 | 971.7 | 626 | 448 |
 
-#### Top 10 image comparisons
+#### Top 40 image comparisons
 
 Comparison panels show, left to right: original, raw latents decode, LC01 decode and LC02 decode.
 
 ##### #1 `0301839_018` — PSNR 41.58 dB, SSIM 0.7978, 970.3 ms, LC01 502 B, LC02 230 B
 
-![Top 1: 0301839_018](best10/comparison_gdn64_int8_0301839_018.png)
+![Top 1: 0301839_018](best40/comparison_gdn64_int8_0301839_018.png)
 
 ##### #2 `0301839_013` — PSNR 41.08 dB, SSIM 0.8120, 967.0 ms, LC01 520 B, LC02 243 B
 
-![Top 2: 0301839_013](best10/comparison_gdn64_int8_0301839_013.png)
+![Top 2: 0301839_013](best40/comparison_gdn64_int8_0301839_013.png)
 
 ##### #3 `0301839_017` — PSNR 40.66 dB, SSIM 0.8322, 968.9 ms, LC01 535 B, LC02 275 B
 
-![Top 3: 0301839_017](best10/comparison_gdn64_int8_0301839_017.png)
+![Top 3: 0301839_017](best40/comparison_gdn64_int8_0301839_017.png)
 
 ##### #4 `0300729_022` — PSNR 39.44 dB, SSIM 0.8159, 963.5 ms, LC01 576 B, LC02 363 B
 
-![Top 4: 0300729_022](best10/comparison_gdn64_int8_0300729_022.png)
+![Top 4: 0300729_022](best40/comparison_gdn64_int8_0300729_022.png)
 
 ##### #5 `ARC-2010-ACD10-0054-011_011` — PSNR 38.45 dB, SSIM 0.8929, 968.7 ms, LC01 540 B, LC02 296 B
 
-![Top 5: ARC-2010-ACD10-0054-011_011](best10/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_011.png)
+![Top 5: ARC-2010-ACD10-0054-011_011](best40/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_011.png)
 
 ##### #6 `0301839_023` — PSNR 40.30 dB, SSIM 0.8548, 980.8 ms, LC01 537 B, LC02 289 B
 
-![Top 6: 0301839_023](best10/comparison_gdn64_int8_0301839_023.png)
+![Top 6: 0301839_023](best40/comparison_gdn64_int8_0301839_023.png)
 
 ##### #7 `0300724_020` — PSNR 38.60 dB, SSIM 0.8671, 961.8 ms, LC01 625 B, LC02 443 B
 
-![Top 7: 0300724_020](best10/comparison_gdn64_int8_0300724_020.png)
+![Top 7: 0300724_020](best40/comparison_gdn64_int8_0300724_020.png)
 
 ##### #8 `GSFC_20171208_Archive_e000362_003` — PSNR 37.81 dB, SSIM 0.8803, 963.3 ms, LC01 603 B, LC02 424 B
 
-![Top 8: GSFC_20171208_Archive_e000362_003](best10/comparison_gdn64_int8_GSFC_20171208_Archive_e000362_003.png)
+![Top 8: GSFC_20171208_Archive_e000362_003](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000362_003.png)
 
 ##### #9 `ARC-2010-ACD10-0054-011_000` — PSNR 37.20 dB, SSIM 0.8864, 963.1 ms, LC01 617 B, LC02 418 B
 
-![Top 9: ARC-2010-ACD10-0054-011_000](best10/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_000.png)
+![Top 9: ARC-2010-ACD10-0054-011_000](best40/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_000.png)
 
 ##### #10 `ARC-2010-ACD10-0054-011_013` — PSNR 38.09 dB, SSIM 0.8974, 973.0 ms, LC01 589 B, LC02 348 B
 
-![Top 10: ARC-2010-ACD10-0054-011_013](best10/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_013.png)
+![Top 10: ARC-2010-ACD10-0054-011_013](best40/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_013.png)
+
+##### #11 `GSFC_20171208_Archive_e000278_004` — PSNR 36.45 dB, SSIM 0.8152, 963.3 ms, LC01 626 B, LC02 444 B
+
+![Top 11: GSFC_20171208_Archive_e000278_004](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000278_004.png)
+
+##### #12 `GSFC_20171208_Archive_e000362_021` — PSNR 37.79 dB, SSIM 0.8647, 972.4 ms, LC01 592 B, LC02 403 B
+
+![Top 12: GSFC_20171208_Archive_e000362_021](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000362_021.png)
+
+##### #13 `0300724_013` — PSNR 38.66 dB, SSIM 0.8641, 973.0 ms, LC01 612 B, LC02 415 B
+
+![Top 13: 0300724_013](best40/comparison_gdn64_int8_0300724_013.png)
+
+##### #14 `0300724_023` — PSNR 38.14 dB, SSIM 0.8701, 970.0 ms, LC01 638 B, LC02 456 B
+
+![Top 14: 0300724_023](best40/comparison_gdn64_int8_0300724_023.png)
+
+##### #15 `0301839_014` — PSNR 37.38 dB, SSIM 0.8886, 967.5 ms, LC01 662 B, LC02 442 B
+
+![Top 15: 0301839_014](best40/comparison_gdn64_int8_0301839_014.png)
+
+##### #16 `ARC-2010-ACD10-0054-011_018` — PSNR 36.83 dB, SSIM 0.8856, 964.5 ms, LC01 665 B, LC02 471 B
+
+![Top 16: ARC-2010-ACD10-0054-011_018](best40/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_018.png)
+
+##### #17 `GSFC_20171208_Archive_e000439_017` — PSNR 36.75 dB, SSIM 0.8322, 966.6 ms, LC01 647 B, LC02 468 B
+
+![Top 17: GSFC_20171208_Archive_e000439_017](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000439_017.png)
+
+##### #18 `GSFC_20171208_Archive_e000278_003` — PSNR 36.03 dB, SSIM 0.8047, 968.6 ms, LC01 625 B, LC02 438 B
+
+![Top 18: GSFC_20171208_Archive_e000278_003](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000278_003.png)
+
+##### #19 `GSFC_20171208_Archive_e000278_008` — PSNR 36.45 dB, SSIM 0.8163, 966.4 ms, LC01 649 B, LC02 465 B
+
+![Top 19: GSFC_20171208_Archive_e000278_008](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000278_008.png)
+
+##### #20 `GSFC_20171208_Archive_e000362_020` — PSNR 37.13 dB, SSIM 0.8556, 971.7 ms, LC01 626 B, LC02 448 B
+
+![Top 20: GSFC_20171208_Archive_e000362_020](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000362_020.png)
+
+##### #21 `GSFC_20171208_Archive_e000362_008` — PSNR 37.93 dB, SSIM 0.8742, 982.7 ms, LC01 571 B, LC02 376 B
+
+![Top 21: GSFC_20171208_Archive_e000362_008](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000362_008.png)
+
+##### #22 `ARC-2010-ACD10-0054-011_022` — PSNR 36.72 dB, SSIM 0.9096, 964.6 ms, LC01 696 B, LC02 495 B
+
+![Top 22: ARC-2010-ACD10-0054-011_022](best40/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_022.png)
+
+##### #23 `GSFC_20171208_Archive_e000278_009` — PSNR 36.48 dB, SSIM 0.8187, 969.3 ms, LC01 646 B, LC02 467 B
+
+![Top 23: GSFC_20171208_Archive_e000278_009](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000278_009.png)
+
+##### #24 `GSFC_20171208_Archive_e000439_018` — PSNR 37.08 dB, SSIM 0.8727, 969.5 ms, LC01 663 B, LC02 482 B
+
+![Top 24: GSFC_20171208_Archive_e000439_018](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000439_018.png)
+
+##### #25 `0300724_017` — PSNR 37.53 dB, SSIM 0.8587, 968.6 ms, LC01 685 B, LC02 502 B
+
+![Top 25: 0300724_017](best40/comparison_gdn64_int8_0300724_017.png)
+
+##### #26 `GSFC_20171208_Archive_e000278_016` — PSNR 35.89 dB, SSIM 0.8001, 961.0 ms, LC01 705 B, LC02 531 B
+
+![Top 26: GSFC_20171208_Archive_e000278_016](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000278_016.png)
+
+##### #27 `0300729_020` — PSNR 36.91 dB, SSIM 0.7984, 966.2 ms, LC01 701 B, LC02 502 B
+
+![Top 27: 0300729_020](best40/comparison_gdn64_int8_0300729_020.png)
+
+##### #28 `GSFC_20171208_Archive_e000278_006` — PSNR 36.33 dB, SSIM 0.8120, 972.9 ms, LC01 633 B, LC02 449 B
+
+![Top 28: GSFC_20171208_Archive_e000278_006](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000278_006.png)
+
+##### #29 `0300724_019` — PSNR 37.40 dB, SSIM 0.8532, 968.4 ms, LC01 692 B, LC02 504 B
+
+![Top 29: 0300724_019](best40/comparison_gdn64_int8_0300724_019.png)
+
+##### #30 `GSFC_20171208_Archive_e000439_001` — PSNR 38.33 dB, SSIM 0.8803, 990.7 ms, LC01 564 B, LC02 358 B
+
+![Top 30: GSFC_20171208_Archive_e000439_001](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000439_001.png)
+
+##### #31 `GSFC_20171208_Archive_e000278_007` — PSNR 36.25 dB, SSIM 0.8145, 973.7 ms, LC01 635 B, LC02 457 B
+
+![Top 31: GSFC_20171208_Archive_e000278_007](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000278_007.png)
+
+##### #32 `GSFC_20171208_Archive_e000278_017` — PSNR 35.96 dB, SSIM 0.8078, 963.0 ms, LC01 708 B, LC02 533 B
+
+![Top 32: GSFC_20171208_Archive_e000278_017](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000278_017.png)
+
+##### #33 `0300729_013` — PSNR 38.34 dB, SSIM 0.7842, 983.8 ms, LC01 616 B, LC02 419 B
+
+![Top 33: 0300729_013](best40/comparison_gdn64_int8_0300729_013.png)
+
+##### #34 `GSFC_20171208_Archive_e000362_017` — PSNR 37.76 dB, SSIM 0.8610, 984.2 ms, LC01 596 B, LC02 410 B
+
+![Top 34: GSFC_20171208_Archive_e000362_017](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000362_017.png)
+
+##### #35 `0300724_014` — PSNR 37.81 dB, SSIM 0.8570, 977.5 ms, LC01 653 B, LC02 467 B
+
+![Top 35: 0300724_014](best40/comparison_gdn64_int8_0300724_014.png)
+
+##### #36 `GSFC_20171208_Archive_e000439_023` — PSNR 36.50 dB, SSIM 0.8371, 971.3 ms, LC01 663 B, LC02 495 B
+
+![Top 36: GSFC_20171208_Archive_e000439_023](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000439_023.png)
+
+##### #37 `ARC-2010-ACD10-0054-011_001` — PSNR 36.31 dB, SSIM 0.9005, 966.3 ms, LC01 707 B, LC02 518 B
+
+![Top 37: ARC-2010-ACD10-0054-011_001](best40/comparison_gdn64_int8_ARC-2010-ACD10-0054-011_001.png)
+
+##### #38 `0300729_012` — PSNR 39.51 dB, SSIM 0.7875, 988.2 ms, LC01 627 B, LC02 415 B
+
+![Top 38: 0300729_012](best40/comparison_gdn64_int8_0300729_012.png)
+
+##### #39 `GSFC_20171208_Archive_e000362_001` — PSNR 37.46 dB, SSIM 0.8838, 973.6 ms, LC01 670 B, LC02 503 B
+
+![Top 39: GSFC_20171208_Archive_e000362_001](best40/comparison_gdn64_int8_GSFC_20171208_Archive_e000362_001.png)
+
+##### #40 `0300729_021` — PSNR 35.82 dB, SSIM 0.8074, 959.4 ms, LC01 757 B, LC02 563 B
+
+![Top 40: 0300729_021](best40/comparison_gdn64_int8_0300729_021.png)
