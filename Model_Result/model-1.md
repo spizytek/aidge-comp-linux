@@ -559,10 +559,12 @@ Added 2026-12-22. Full standalone report: `Model_Result/model_gdn64_int8.md`.
   pretrained weights (exact N=128/M=192 GDN architecture).
 - **Distillation:** `lmbda=0.18`, `kd_weight=0.1`, FP32 LR `2e-4`, 120 FP32 epochs.
   - FP32 student test: **33.05 dB @ 1.3455 bpp**.
-- **INT8 PTQ:** ONNX Runtime QDQ static quantization on the **4 spatial 5×5 Convs
-  only** (`spatial_noout`: int8 per-channel weights + uint8 per-tensor input
-  activations, float32 Conv outputs; float32 GDN). Calibration: 100 train images,
-  MinMax. QAT with float-GDN islands was tried and rejected (latent BPP blew up).
+- **INT8 PTQ:** ONNX Runtime QDQ static quantization on the **spatial 5×5
+  Conv/ConvTranspose layers only** (`spatial_noout`: 4 encoder Convs in `g_a`
+  and 4 decoder ConvTransposes in `g_s`; int8 per-channel weights + uint8
+  per-tensor activations, float32 Conv/ConvTranspose outputs; 1×1 GDN Convs and
+  GDN stay float32). Calibration: 100 train images, MinMax. QAT with float-GDN
+  islands was tried and rejected (latent BPP blew up).
 
 | Variant | PSNR | BPP | Notes |
 |---|---:|---:|---|
@@ -575,8 +577,8 @@ Earlier ReLU student baseline (lambda=0.013) was 27.84 dB @ 0.5086 bpp test.
 
 ### 19.2 Exported models and C reference
 
-- `Model/int8/gdn64_qdq_noout/g_a_analysis.onnx` — `[1,192,4,4]` (1,669,501 B)
-- `Model/int8/gdn64_qdq_noout/g_s_synthesis.onnx` — `[1,3,64,64]` (1,666,309 B)
+- `Model/int8/gdn64_qdq_noout/g_a_analysis.onnx` — `[batch,3,64,64]` → `[batch,192,4,4]` (1,667,974 B on disk)
+- `Model/int8/gdn64_qdq_noout/g_s_synthesis.onnx` — `[batch,192,4,4]` → `[batch,3,64,64]` (1,664,522 B on disk)
 - `Model/int8/gdn64_qdq_noout/manifest.json`
 - Root copies: `Model/g_a_analysis_noout.onnx`, `Model/g_s_synthesis_noout.onnx`
 - `test_acetone_gdn64_int8.py` → `output_acetone_gdn64_int8/export/g_a_gdn64_int8.{c,h}`.
@@ -594,6 +596,29 @@ Earlier ReLU student baseline (lambda=0.013) was 27.84 dB @ 0.5086 bpp test.
   generates the exact mixed int8-spatial / float32-GDN C directly from the QDQ
   parameters (same approach as `lc03/gen_modelA_int8_c.py` for the older ReLU
   Model A encoder), then compiles it with gcc and validates against ONNX Runtime.
+
+**AIDGE/ACETONE challenge + possible fixes:** ACETONE cannot lower this hybrid
+INT8 QDQ / float32-GDN graph: Q/DQ are loaded as `GenericOperator` without
+compute-dims/forward/backend support (constant folding fails with
+`forward() not implemented yet for operator of type DequantizeLinear`), and
+ACETONE compilation aborts on `Round` with
+`missing or invalid registrar key: "export_acetone" for registrable object
+N5Aidge8Round_OpE`; QDQ/Cast/Round, per-channel `axis` and float-GDN islands
+have no ACETONE lowering. **Workaround:** bypass ACETONE for the QDQ export
+using `test_acetone_gdn64_int8.py` (direct QDQ-parameter → mixed int8/float C
+generator, validated against ORT). **Possible fix / planned contribution to
+AIDGE/ACETONE later:** extend the frontend to handle ONNX QDQ patterns
+(fold Q/DQ into quantized Conv/ConvTranspose ops with per-channel axis,
+activation scale/zero-point, float spatial_noout outputs); add ACETONE
+lowering/export for QuantizeLinear/DequantizeLinear/Round/Cast and int8 QDQ
+convs (or pass QDQ scales/zero-points/axis as static metadata consumed by
+generated C); register an `export_acetone` exporter for `Round` (or avoid
+introducing it during folding); support hybrid graphs by keeping float32
+GDN/Sqrt/Div islands as float C/foreign calls while exporting the int8 spatial
+layers, so ACETONE can produce one C file for the full model and LoCod can lower
+conv2/conv4 from it; validate generated C against ONNX Runtime. This would
+eventually replace `test_acetone_gdn64_int8.py` with native ACETONE C export.
+See `Model_Result/model_gdn64_int8.md` §3 for details.
 
 ### 19.3 LoCod PS/PL split (`locod_test_encoder_model_gdn64_int8/`)
 
@@ -674,7 +699,7 @@ LC01 Rice: 1.28 bpp (18.7:1 vs raw)
 LC02 Laplace+range: 0.95 bpp (25.2:1 vs raw)
 ```
 
-37.96 dB is the single golden tile; full 1000-image test average is 30.74 dB.
+37.96 dB is the single golden tile; full 1,248-image test average is 30.74 dB.
 LC01/LC02 roundtrip latents are identical (`mismatches = 0/3072`).
 
 Dense tile `0300724_012.png` (board + ground-station verification):
@@ -709,8 +734,10 @@ Ranking tool: `Ground_station/rank_gdn64_batch.py` merges `batch_scores.csv`
 with board timings from `logs/<stem>.log` and computes an equal-weight
 min-max composite (0–100) over PSNR (higher better), total execution time
 (lower better), LC01 bytes and LC02 bytes (lower better). Outputs:
-`FPGA_latents/model_gdn64_int8_batch/best20.csv`, `best20.json`, and
-`batch_image/best20_contact_sheet.png`.
+`FPGA_latents/model_gdn64_int8_batch/best20.csv`, `best20.json`,
+`best40.csv`, `best40.json`, `batch_image/best20_contact_sheet.png` and
+`batch_image/best40_contact_sheet.png`; top-40 images are embedded below and
+stored in `Model_Result/best40/`.
 
 | # | stem | score | PSNR (dB) | SSIM | total (ms) | LC01 (B) | LC02 (B) |
 |---:|---|---:|---:|---:|---:|---:|---:|

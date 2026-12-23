@@ -7,7 +7,7 @@
     64
   ],
   "g_a": {
-    "size_bytes": 1669501,
+    "size_bytes": 1667974,
     "output_shape": [
       1,
       192,
@@ -17,7 +17,7 @@
     "file": "g_a_analysis.onnx"
   },
   "g_s": {
-    "size_bytes": 1666309,
+    "size_bytes": 1664522,
     "output_shape": [
       1,
       3,

@@ -1,6 +1,6 @@
 # Model GDN64 INT8 — distilled 64×64 factorized prior + PL conv2/conv4 split
 
-Status: 2026-12-22
+Status: 2026-12-23
 
 ## 1. Model and dataset
 
@@ -14,10 +14,12 @@ Status: 2026-12-22
 - **Distillation:** `lmbda=0.18`, `kd_weight=0.1`, FP32 LR `2e-4`, 120 FP32 epochs
   on 64×64 inputs.
   - FP32 student test: **33.05 dB @ 1.3455 bpp** (MSE 0.000805).
-- **INT8 quantisation:** ONNX Runtime QDQ static PTQ on the **4 spatial 5×5 Convs
-  only** (`spatial_noout`: int8 per-channel weights + uint8 per-tensor input
-  activations, float32 Conv outputs; GDN stays float32). Calibration: 100 train
-  images, MinMax.
+- **INT8 quantisation:** ONNX Runtime QDQ static PTQ on the **spatial 5×5
+  Conv/ConvTranspose layers only** (`spatial_noout`: the 4 encoder Convs in
+  `g_a` and the 4 decoder ConvTransposes in `g_s`; int8 per-channel weights +
+  uint8 per-tensor activations, float32 Conv/ConvTranspose outputs; the 1×1
+  GDN Convs and GDN itself stay float32). Calibration: 100 train images,
+  MinMax.
 
 ## 2. Quality / rate results (full test)
 
@@ -34,8 +36,10 @@ earlier comparison and ~31 dB at ~1.36 bpp.
 
 ## 3. Exported artifacts
 
-- `Model/int8/gdn64_qdq_noout/g_a_analysis.onnx` — shape `[1,192,4,4]` (1,669,501 B)
-- `Model/int8/gdn64_qdq_noout/g_s_synthesis.onnx` — shape `[1,3,64,64]` (1,666,309 B)
+- `Model/int8/gdn64_qdq_noout/g_a_analysis.onnx` — input `[batch,3,64,64]`,
+  output `[batch,192,4,4]` (1,667,974 B on disk)
+- `Model/int8/gdn64_qdq_noout/g_s_synthesis.onnx` — input `[batch,192,4,4]`,
+  output `[batch,3,64,64]` (1,664,522 B on disk)
 - `Model/int8/gdn64_qdq_noout/manifest.json`
 - Root copies: `Model/g_a_analysis_noout.onnx`, `Model/g_s_synthesis_noout.onnx`
 - C reference generator: `test_acetone_gdn64_int8.py` → `output_acetone_gdn64_int8/export/g_a_gdn64_int8.{c,h}`.
@@ -52,6 +56,50 @@ earlier comparison and ~31 dB at ~1.36 bpp.
   model load/check and emits exact mixed int8-spatial / float-GDN C directly
   from the QDQ parameters (same approach as `lc03/gen_modelA_int8_c.py`), then
   compiles with gcc and validates against ONNX Runtime.
+
+### AIDGE/ACETONE challenge and possible fixes
+
+**Challenge experienced:** ACETONE could not lower or export the INT8 QDQ graph
+for this mixed int8/float model. Aidge loads `QuantizeLinear`/`DequantizeLinear`
+as `GenericOperator` without compute-dims/forward/backend implementations, so
+constant folding aborts with `forward() not implemented yet for operator of
+type DequantizeLinear`; ACETONE compilation then aborts on the `Round` node
+with `missing or invalid registrar key: "export_acetone" for registrable
+object N5Aidge8Round_OpE` (only `cpu` and `export_cpp` registrars exist for that
+op). QDQ/Cast/Round, per-channel `axis` handling, and the mixed float32-GDN
+islands have no ACETONE lowering, and the exporter targets fp32/fp16 graphs.
+
+**Workaround used (works today):** keep Aidge only for model load/check and
+emit the exact mixed int8-spatial / float32-GDN C directly from the ORT QDQ
+parameters with `test_acetone_gdn64_int8.py` (same strategy as
+`lc03/gen_modelA_int8_c.py`), then compile with gcc and validate against ONNX
+Runtime.
+
+**Possible fix to make AIDGE/ACETONE generate C for this model (planned
+contribution later):** the goal is to extend AIDGE/ACETONE so it can emit C
+natively for this hybrid INT8 QDQ + float32-GDN graph, replacing
+`test_acetone_gdn64_int8.py` as the generation path. Proposed contribution:
+1. Add frontend handling for the ONNX QDQ pattern — fold `Q`/`DQ` pairs into
+   quantized `Conv`/`ConvTranspose` nodes, or expose explicit quantized
+   operators with compute-dims/forward/backend support, including per-channel
+   weight `axis`, activation scale/zero-point, and float (spatial_noout) output.
+2. Add ACETONE lowering/export templates for `QuantizeLinear`,
+   `DequantizeLinear`, `Round`/`Cast` and int8 QDQ convs, or pass scales,
+   zero-points and axis as static metadata consumed by the generated C instead
+   of executable float ops.
+3. Register an `export_acetone` registrar for `Round` (or avoid introducing
+   `Round` during graph simplification/folding) so ACETONE compile does not
+   abort on `N5Aidge8Round_OpE`.
+4. Support hybrid graphs: keep float32 GDN/Sqrt/Div islands as float C calls
+   (or foreign ops) while exporting the int8 spatial layers, so one generated C
+   file covers the full mixed model and LoCod can lower conv2/conv4 directly
+   from it.
+5. Validate the ACETONE-generated C against ONNX Runtime on test images
+   (bit-exact or within tolerance) before switching the LoCod flow from the
+   custom generator to the native ACETONE path.
+
+The lowest-effort immediate path remains the direct QDQ-to-C generator already
+implemented here; the contribution above is the long-term replacement.
 
 ## 4. LoCod PS/PL split (`locod_test_encoder_model_gdn64_int8/`)
 
@@ -192,8 +240,10 @@ normalised over the 351-image batch on the four requested metrics — PSNR
 `logs/<stem>.log`), LC01 bytes (lower better), LC02 bytes (lower better) —
 and averaged with equal 25% weights into a 0–100 composite score.
 Outputs: `FPGA_latents/model_gdn64_int8_batch/best20.csv`, `best20.json`,
-and contact sheet
-`FPGA_latents/model_gdn64_int8_batch/batch_image/best20_contact_sheet.png`.
+`best40.csv`, `best40.json`, contact sheets `best20_contact_sheet.png` and
+`best40_contact_sheet.png` under `batch_image/`. Top-40 comparison images are
+also embedded in `Model_Result/model-1.md` and stored under
+`Model_Result/best40/`.
 
 | # | stem | score | PSNR (dB) | SSIM | total (ms) | LC01 (B) | LC02 (B) |
 |---:|---|---:|---:|---:|---:|---:|---:|
