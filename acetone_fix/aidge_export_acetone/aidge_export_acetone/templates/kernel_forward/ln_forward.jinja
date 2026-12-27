@@ -1,0 +1,12 @@
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Element-wise natural logarithm
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    for (unsigned int i = 0; i < {{ Y.volume }}; ++i)
+    {
+        {{ Y.name }}[i] = log({{ A.name }}[i]);
+    }
+}
+{% endfilter %}

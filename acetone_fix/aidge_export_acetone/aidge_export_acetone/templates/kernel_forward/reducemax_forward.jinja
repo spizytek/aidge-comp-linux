@@ -1,0 +1,54 @@
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+// ReduceMax: input A [{{ A.shape|join(",") }}] -> output Y [{{ Y.shape|join(",") }}]
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0] }});
+{
+    for (size_t i = 0; i < {{ Y.volume }}; ++i) {
+        {{ Y.name }}[i] = -3.402823466e+38f; 
+    }
+
+    {% set a_rank = A.shape|length %}
+    {% set y_rank = Y.shape|length %}
+
+    // On pré-calcule les strides de A pour décomposer l'index i
+    {% set a_strides = [1] %}
+    {% for i in range(a_rank - 1, 0, -1) %}
+        {% set _ = a_strides.insert(0, a_strides[0] * A.shape[i]) %}
+    {% endfor %}
+
+    // On pré-calcule les strides de Y
+    {% set y_strides = [1] %}
+    {% for i in range(y_rank - 1, 0, -1) %}
+        {% set _ = y_strides.insert(0, y_strides[0] * Y.shape[i]) %}
+    {% endfor %}
+
+    for (size_t i = 0; i < {{ A.volume }}; ++i) {
+        size_t iy = 0;
+        
+        {# 
+           LOGIQUE DE MAPPING DROITE-VERS-GAUCHE :
+           On part de la dernière dimension (les colonnes) et on remonte.
+           Si l'index de dimension de Y est encore valide, on mappe.
+        #}
+        {% set y_axis = namespace(ptr=y_rank - 1) %}
+        {% for a_axis in range(a_rank - 1, -1, -1) %}
+            size_t coord_A_{{ a_axis }} = (i / {{ a_strides[a_axis] }}) % {{ A.shape[a_axis] }};
+            
+            {% if y_axis.ptr >= 0 %}
+                {# Si les dimensions matchent OU si la dimension de Y est 1 (broadcast/reduction), on mappe #}
+                {% if A.shape[a_axis] == Y.shape[y_axis.ptr] %}
+                    iy += coord_A_{{ a_axis }} * {{ y_strides[y_axis.ptr] }};
+                    {% set y_axis.ptr = y_axis.ptr - 1 %}
+                {% elif Y.shape[y_axis.ptr] == 1 %}
+                    {# C'est un axe réduit qui a été gardé comme dimension 1 (keepdims=True) #}
+                    {% set y_axis.ptr = y_axis.ptr - 1 %}
+                {% endif %}
+            {% endif %}
+        {% endfor %}
+
+        if ({{ A.name }}[i] > {{ Y.name }}[iy]) {
+            {{ Y.name }}[iy] = {{ A.name }}[i];
+        }
+    }
+}
+{% endfilter %}

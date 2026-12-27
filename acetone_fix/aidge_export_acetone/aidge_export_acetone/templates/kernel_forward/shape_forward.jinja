@@ -1,0 +1,15 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+// Shape: returns the dimensions of the input tensor {{ A.name }}
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    // The output {{ Y.name }} should have a volume equal to the rank of {{ A.name }}
+    // Input shape: [{{ A.shape|join(",") }}]
+    
+    {% for dim in A.shape %}
+    {{ Y.name }}[{{ loop.index0 }}] = ({{ Y.ctype }}){{ dim }};
+    {% endfor %}
+}
+{% endfilter %}

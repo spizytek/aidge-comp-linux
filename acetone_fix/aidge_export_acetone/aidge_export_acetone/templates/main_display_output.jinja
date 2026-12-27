@@ -1,0 +1,45 @@
+#include <stddef.h>
+#include <stdio.h>
+
+#include "forward.h"
+{% for name in inputs_name %}
+#include "data/{{ name }}.h"
+{% endfor %}
+
+{% set printf_formats = {
+    "double": "lf",
+    "float": "f",
+    "int8_t": "hhd",
+    "int16_t": "hd",
+    "int32_t": "d",
+    "int64_t": "lld",
+    "uint8_t": "hhu",
+    "uint16_t": "hu",
+    "uint32_t": "u",
+    "uint64_t": "llu"
+} %}
+
+int main(void)
+{
+    // Initialize the output arrays
+    {%- for o in range(outputs_name | length) %}
+    {{ outputs_dtype[o] }}* {{ outputs_name[o] }} = NULL;
+    // {{ outputs_dtype[o] }}* results_{{ o }} = new {{ outputs_dtype[o] }}[{{ outputs_size[o] }}];
+    {% endfor %}
+
+    // Call the forward function
+    {{ func_name }}({{ inputs_name|join(", ") }}{% if inputs_name %}, {% endif %}&{{ outputs_name|join(", &") }});
+
+    // Print the results of each output
+    {%- for o in range(outputs_name | length) %}
+    for (size_t i = 0; i < {{ outputs_size[o] }}; ++i) {
+    {%- if outputs_dtype[o] in ["double", "float"] %}
+        printf("%.10{{ printf_formats[outputs_dtype[o]] }} ", {{ outputs_name[o] }}[i]);
+    {%- else %}
+        printf("%{{ printf_formats[outputs_dtype[o]] }} ", {{ outputs_name[o] }}[i]);
+    {%- endif %}
+    }
+    printf("\n");
+    {% endfor %}
+    return 0;
+}

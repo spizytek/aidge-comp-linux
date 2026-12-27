@@ -1,0 +1,53 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+// Resize (Nearest Neighbor) using ONNX 'ROUND_PREFER_FLOOR' coordinate transformation.
+// This implementation maps output pixels back to input coordinates and rounds 0.5 cases down.
+
+{% set N, C, H_out, W_out = Y.shape -%}
+{% set H_in, W_in = A.shape[2], A.shape[3] -%}
+{% set y_dims = "[" + Y.shape|join("][") + "]" -%}
+{% set a_dims = "[" + A.shape|join("][") + "]" -%}
+
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0] }});
+{
+    // Cast flat memory to multi-dimensional array pointers for cleaner syntax
+    {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }})({{ Y.name }});
+    {{ A.ctype }} (*{{ A }}){{ a_dims }} = ({{ A.ctype }}(*){{ a_dims }})({{ A.name }});
+
+    // Calculate scaling factors
+    const float scale_h = (float){{ H_in }} / {{ H_out }};
+    const float scale_w = (float){{ W_in }} / {{ W_out }};
+
+    for (size_t n = 0; n < {{ N }}; ++n) {
+        for (size_t c = 0; c < {{ C }}; ++c) {
+            for (size_t h = 0; h < {{ H_out }}; ++h) {
+                // 1. Map output index to input floating point coordinate (half_pixel alignment)
+                float h_f = ((float)h + 0.5f) * scale_h - 0.5f;
+                float h_c = h_f < 0 ? 0 : h_f; // Clamp to lower bound
+                
+                // 2. Apply ROUND_PREFER_FLOOR: If the fractional part is exactly 0.5, round down.
+                // Otherwise, round to the nearest integer.
+                float h_fl = floorf(h_c);
+                size_t h_in = (size_t)((h_c - h_fl == 0.5f) ? h_fl : floorf(h_c + 0.5f));
+                
+                // 3. Ensure index does not exceed input boundaries
+                if (h_in >= {{ H_in }}) h_in = {{ H_in - 1 }};
+
+                for (size_t w = 0; w < {{ W_out }}; ++w) {
+                    // Repeat logic for width dimension
+                    float w_f = ((float)w + 0.5f) * scale_w - 0.5f;
+                    float w_c = w_f < 0 ? 0 : w_f;
+                    float w_fl = floorf(w_c);
+                    size_t w_in = (size_t)((w_c - w_fl == 0.5f) ? w_fl : floorf(w_c + 0.5f));
+                    
+                    if (w_in >= {{ W_in }}) w_in = {{ W_in - 1 }};
+
+                    // Perform the nearest neighbor assignment
+                    (*{{ Y }})[n][c][h][w] = (*{{ A }})[n][c][h_in][w_in];
+                }
+            }
+        }
+    }
+}
+{% endfilter %}

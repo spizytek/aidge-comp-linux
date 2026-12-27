@@ -1,0 +1,13 @@
+#include "libdnn.h"
+#include "forward.h"
+
+void forward (
+    {%- for i in range(inputs_name | length) -%}
+    const {{ inputs_dtype[i] }}* {{ inputs_name[i] }},
+    {%- endfor -%}
+    {%- for o in range(outputs_name | length) -%}
+    {{ outputs_dtype[o] }}** {{ outputs_name[o] }}{% if not loop.last %}, {% endif %}
+    {%- endfor -%}) {
+    // Call the forward function
+    {{ func_name }}({{ inputs_name|join(", ") }}{% if inputs_name %},  {% endif %} {{ outputs_name|join(", ") }});
+}

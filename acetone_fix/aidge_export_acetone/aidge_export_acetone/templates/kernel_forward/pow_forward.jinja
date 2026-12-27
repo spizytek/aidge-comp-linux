@@ -1,0 +1,21 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Element-wise square
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    // Element-wise add with
+    // - Input {{ A.name }}[{{ A.shape|join(",") }}] (broadcast from [{{ in_dims[0]|join(",") }}]) (var: {{ A.name }}[{{ A.volume }}])
+    // - Input {{ B.name }}[{{ B.shape|join(",") }}] (broadcast from [{{ in_dims[1]|join(",") }}]) (var: {{ B.name }}[{{ B.volume }}])
+    // - Output {{ Y.name }}[{{ Y.shape|join(",") }}] (var: {{ Y.name }}[{{ out_size[0] }}])
+    for (size_t i = 0; i < {{  Y.volume }}; ++i) {
+        // Compute corresponding index in input 0 and input 1
+
+        size_t ib = 0;
+        {{ dims.broadcast_index("ib", B.shape, Y.shape, 0, Y.shape|length) }}
+
+        {{ Y.name }}[i] = pow({{ A.name }}[i], {{ B.name }}[ib]);
+    }
+}
+{% endfilter %}

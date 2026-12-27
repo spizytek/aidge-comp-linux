@@ -1,0 +1,26 @@
+{% filter indent(width=4, first=False) %}
+// {{ name }} - Softplus activation (Numerically Stable)
+
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+
+{
+    for (unsigned int i = 0; i < {{ Y.volume }}; ++i)
+    {
+        float x = (float){{ A.name }}[i];
+        if (x > 20.0f) 
+        {
+            // Pour x > 20, ln(1 + exp(x)) est indiscernable de x en float32
+            {{ Y.name }}[i] = ({{ Y.ctype }})x;
+        }
+        else if (x < -20.0f)
+        {
+            // Pour x < -20, exp(x) est quasi nul, le résultat est quasi 0
+            {{ Y.name }}[i] = ({{ Y.ctype }})expf(x);
+        }
+        else 
+        {
+            {{ Y.name }}[i] = ({{ Y.ctype }})logf(1.0f + expf(x));
+        }
+    }
+}
+{% endfilter %}

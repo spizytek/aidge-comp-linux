@@ -1,0 +1,14 @@
+{#- For libraries #}
+#include <stdint.h>
+#include <stdbool.h>
+
+ {# Design header of the array -#}
+static const {{ data_t }} {{ name }}[{{ dims |join("*") }}] __attribute__((section("nn_data"))) = {
+        {%- for i, v in values %}
+            {%- if (i+1) % 5 == 0 -%}
+            {{ v|string + ",\n " +  "/* [" + i|string + "] */" }}
+            {%- else -%}
+            {{ v|string + ", " }}
+            {%- endif -%}
+        {%- endfor %}
+};

@@ -1,0 +1,29 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+// ReduceSum: {{ A.shape|join("x") }} -> {{ Y.shape|join("x") }}
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0] }});
+{
+    const {{ A.ctype }}* {{ A.name }}_ptr = (const {{ A.ctype }}*) {{ A.name }};
+    {% set vol_in = A.volume if A.volume > 0 else 1 %}
+    {% set vol_out = Y.volume if Y.volume > 0 else 1 %}
+
+    for (size_t j = 0; j < {{ vol_out }}; ++j) {
+        {{ Y.name }}[j] = ({{ Y.ctype }})0;
+    }
+
+    {% if vol_out == 1 %}
+    // Global Reduction
+    for (size_t i = 0; i < {{ vol_in }}; ++i) {
+        {{ Y.name }}[0] += ({{ Y.ctype }}){{ A.name }}_ptr[i];
+    }
+    {% else %}
+    // Partial Reduction (Naive implementation for contiguous reduction)
+    // Warning: Only works if reducing leading dimensions
+    for (size_t i = 0; i < {{ vol_in }}; ++i) {
+        {{ Y.name }}[i / ({{ vol_in }} / {{ vol_out }})] += ({{ Y.ctype }}){{ A.name }}_ptr[i];
+    }
+    {% endif %}
+}
+{% endfilter %}

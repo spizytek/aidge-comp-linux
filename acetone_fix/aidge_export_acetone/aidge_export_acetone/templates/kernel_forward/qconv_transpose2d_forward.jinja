@@ -1,0 +1,85 @@
+{% import "dims.jinja" as dims %}
+{%- filter indent(width=4, first=False) %}
+// {{ name }} - QConvTranspose2D (uint8 input x int8 weights -> int32 acc -> float32 output)
+{{ Y.ctype }} *{{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0] }});
+{
+    {% set y_dims = "[" + Y.shape|join("][") + "]" -%}
+    {%- set x_dims = "[" + X.shape|join("][") + "]" -%}
+    {%- set w_dims = "[" + W.shape|join("][") + "]" -%}
+    {% if B is not none %}
+    {%- set b_dims = "[" + B.shape|join("][") + "]" -%}
+    {% endif %}
+    {% if WS is not none %}
+    {%- set ws_dims = "[" + WS.shape|join("][") + "]" -%}
+    {% endif %}
+
+    {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }}) (mem + {{ mem_info_offset[0] }});
+    {{ X.ctype }} (*{{ X }}){{ x_dims }} = ({{ X.ctype }}(*){{ x_dims }}) ({{ X.name }});
+    {{ W.ctype }} (*{{ W }}){{ w_dims }} = ({{ W.ctype }}(*){{ w_dims }}) ({{ W.name }});
+    {% if B is not none -%}
+    {{ B.ctype }} (*{{ B }}){{ b_dims }} = ({{ B.ctype }}(*){{ b_dims }}) ({{ B.name }});
+    {%- endif %}
+    {% if WS is not none -%}
+    {{ WS.ctype }} (*{{ WS }}){{ ws_dims }} = ({{ WS.ctype }}(*){{ ws_dims }}) ({{ WS.name }});
+    {%- endif %}
+
+    const int batch = {{ X.shape[0] }};
+    const int cin = {{ X.shape[1] }};
+    const int cout = {{ Y.shape[1] }};
+    const int hin = {{ X.shape[-2] }};
+    const int win = {{ X.shape[-1] }};
+    const int hout = {{ Y.shape[-2] }};
+    const int wout = {{ Y.shape[-1] }};
+    const int kh_size = {{ kernel_dims[0] }};
+    const int kw_size = {{ kernel_dims[1] }};
+    const int stride_h = {{ stride_dims[0] }};
+    const int stride_w = {{ stride_dims[1] }};
+    const int dil_h = {{ dilation_dims[0] }};
+    const int dil_w = {{ dilation_dims[1] }};
+    const int pad_top = {{ padding_dims[0] }};
+    const int pad_left = {{ padding_dims[1] }};
+    const float in_scale = {{ in_scale }}f;
+    const int32_t in_zero_point = (int32_t)({{ in_zero_point }});
+    const float weight_scale = {{ weight_scale }}f;
+
+    for (int b = 0; b < batch; ++b) {
+        for (int co = 0; co < cout; ++co) {
+            {% if WS is not none %}
+            const float comb = in_scale * (*{{ WS }})[co];
+            {% else %}
+            const float comb = in_scale * weight_scale;
+            {% endif %}
+            {% if B is none %}
+            const float bias = 0.0f;
+            {% else %}
+            const float bias = (*{{ B }})[co];
+            {% endif %}
+            for (int oh = 0; oh < hout; ++oh) {
+                const int full_oh = oh - pad_top;
+                for (int ow = 0; ow < wout; ++ow) {
+                    const int full_ow = ow - pad_left;
+                    int32_t acc = 0;
+                    for (int ci = 0; ci < cin; ++ci) {
+                        for (int ih = 0; ih < hin; ++ih) {
+                            const int num_h = full_oh - ih * stride_h;
+                            if (num_h < 0 || (num_h % dil_h) != 0) continue;
+                            const int kh = num_h / dil_h;
+                            if (kh < 0 || kh >= kh_size) continue;
+                            for (int iw = 0; iw < win; ++iw) {
+                                const int num_w = full_ow - iw * stride_w;
+                                if (num_w < 0 || (num_w % dil_w) != 0) continue;
+                                const int kw = num_w / dil_w;
+                                if (kw < 0 || kw >= kw_size) continue;
+                                const int32_t xv = (int32_t)(*{{ X }})[b][ci][ih][iw] - in_zero_point;
+                                const int32_t wv = (int32_t)(*{{ W }})[ci][co][kh][kw];
+                                acc += xv * wv;
+                            }
+                        }
+                    }
+                    (*{{ Y }})[b][co][oh][ow] = (float)acc * comb + bias;
+                }
+            }
+        }
+    }
+}
+{% endfilter %}

@@ -1,0 +1,29 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+// FC with
+// - Input {{ X.name }}[{{ X.shape|join(",") }}]
+// - Input {{ W.name }}[{{ W.shape|join(",") }}]
+// - Input {{ B.name }}[{{ B.shape|join(",") }}]
+// - Output {{ Y.name }}[{{ Y.shape|join(",") }}]
+
+//  Output of node in the mem manager
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    {%  set w_dims = "[" + W.shape[0]|string + "][" + W.shape[1]|string + "]" -%}
+    {{ W.ctype }} (*{{ W }}){{ w_dims }} = ({{ W.ctype }}(*){{ w_dims }}) ({{ W.name }});
+
+    {{ Y.ctype }} {{ name }}_dotproduct;
+    for (unsigned int i = 0; i < {{ Y.volume }}; ++i)
+    {
+        {{ name }}_dotproduct = 0;
+        for (unsigned int j = 0; j < {{ X.volume }}; ++j)
+        {
+            {{ name }}_dotproduct += {{ X.name }}[j] * (*{{ W }})[i][j];
+        }
+
+        {{ name }}_dotproduct += {{ B.name }}[i % {{  B.volume }}];
+        {{ Y.name }}[i] = {{ name }}_dotproduct;
+    }
+}
+{% endfilter %}

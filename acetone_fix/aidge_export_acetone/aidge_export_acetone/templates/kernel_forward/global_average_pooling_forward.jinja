@@ -1,0 +1,28 @@
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+// Global Average Pooling
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    {% set y_dims = "["+ Y.shape[0]|string + "][" + Y.shape[1]|string + "][" + Y.shape[2:]|join("*") + "]" -%}
+    {%- set a_dims = "["+ A.shape[0]|string + "][" + A.shape[1]|string + "][" + A.shape[2:]|join("*") + "]" -%}
+
+    {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }}) (mem + {{ mem_info_offset[0]}});
+    {{ A.ctype }} (*{{ A }}){{ a_dims }} = ({{ A.ctype }}(*){{ a_dims }}) ({{ A.name }});
+    for (size_t i = 0; i < {{ Y.shape[0] }}; ++i)
+    {
+        for (size_t j = 0; j < {{ Y.shape[1] }}; ++j)
+        {
+            // Compute max over axis
+            {{ Y.ctype }} sum = 0;
+            for (size_t k = 0; k < {{ A.shape[2:]|join("*") }}; ++k)
+            {
+                sum += (*{{ A }})[i][j][k];
+            }
+
+	    (*{{ Y }})[i][j][0] = sum / ({{ A.shape[2:]|join("*") }});
+        }
+    }
+
+}
+{% endfilter %}

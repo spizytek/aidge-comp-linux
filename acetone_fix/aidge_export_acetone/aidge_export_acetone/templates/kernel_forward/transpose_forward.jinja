@@ -1,0 +1,35 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+// Transpose
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    {% set y_dims = "[" + Y.shape|join("][") + "]" -%}
+    {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }}) ({{ Y.name }});
+
+    {% set a_dims = "[" + A.shape|join("][") + "]" -%}
+    {{ A.ctype }} (*{{ A }}){{ a_dims }} = ({{ A.ctype }}(*){{ a_dims }}) ({{ A.name }});
+
+    {% for d in A.shape %}
+    {% set idx = "i"+ loop.index0|string %}
+    for (size_t {{ idx }} = 0; {{ idx }} < {{ d }}; ++{{ idx }}) 
+    {
+    {% endfor %}
+	(*{{ Y }})
+	    {% for d in A.shape %}
+	    {% set idx = "i"+ output_dims_order[loop.index0]|string %}
+	    [{{idx }}]
+	    {% endfor %}
+	 = (*{{ A }})
+	    {% for d in A.shape %}
+	    {% set idx = "i"+ loop.index0|string %}
+	    [{{idx }}]
+	    {% endfor %}
+	 ;
+
+    {% for d in A.shape %}
+    }
+    {% endfor %}
+}
+{% endfilter %}

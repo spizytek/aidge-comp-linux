@@ -1,0 +1,16 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Reshape tensor from {{ in_dims[0] }} to  ({{ out_dims[0] }})
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    {{ Y.ctype }} (*{{ Y }})[{{ Y.volume }}] = ({{ Y.ctype }}(*)[{{ Y.volume }}]) ({{ Y.name }});
+
+    {{ A.ctype }} (*{{ A }})[{{ A.volume }}] = ({{ A.ctype }}(*)[{{ A.volume }}]) ({{ A.name }});
+
+    for (size_t i = 0; i < {{  Y.volume }}; ++i) {
+        (*{{ Y }})[i] = (*{{ A }})[i];
+    }
+}
+{% endfilter %}

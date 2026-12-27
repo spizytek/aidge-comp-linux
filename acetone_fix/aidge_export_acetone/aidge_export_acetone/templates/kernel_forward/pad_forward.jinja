@@ -1,0 +1,44 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Pad tensor {{ in_dims[0] }} to {{ out_dims[0] }}
+//  Pads: {{ pads }}
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    // - Input  {{ A.name }}[{{ A.shape|join(",") }}] (var: {{ A.name }}[{{ A.volume }}])
+    // - Output {{ Y.name }}[{{ Y.shape|join(",") }}] (var: {{ Y.name }}[{{ Y.volume }}])
+    // Padding with {{ mode }} and constant {{ constant_value }}
+
+    for (size_t i = 0; i < {{ Y.volume }}; ++i) {
+
+        // Compute output multi-dimensional indices
+        size_t idx = i;
+        {% for d in range(Y.shape|length)|reverse %}
+        size_t o{{d}} = idx % {{ Y.shape[d] }};
+        idx /= {{ Y.shape[d] }};
+        {% endfor %}
+
+        // Compute corresponding input indices
+        bool inside = true;
+        {% for d in range(A.shape|length) %}
+        int64_t a{{d}} = (int64_t)o{{d}} - {{ pads[d] }};
+        if (a{{d}} < 0 || a{{d}} >= {{ A.shape[d] }}) inside = false;
+        {% endfor %}
+
+        if (inside) {
+            size_t ia = 0;
+            size_t stride = 1;
+            {% for d in range(A.shape|length) %}
+            ia = ia * stride + a{{d}};
+	    {% if not loop.last %}
+            stride = {{ A.shape[d + 1] }};
+	    {% endif %}
+            {% endfor %}
+            {{ Y.name }}[i] = {{ A.name }}[ia];
+        } else {
+            {{ Y.name }}[i] = ({{ Y.ctype }})0;
+        }
+    }
+}
+{% endfilter %}

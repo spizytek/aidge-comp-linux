@@ -1,0 +1,17 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Element-wise sqrt
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    // Element-wise sqrt with
+    // - Input {{ A.name }}[{{ A.shape|join(",") }}] (broadcast from [{{ in_dims[0]|join(",") }}]) (var: {{ A.name }}[{{ A.volume }}])
+    // - Output {{ Y.name }}[{{ Y.shape|join(",") }}] (var: {{ Y.name }}[{{ out_size[0] }}])
+    for (size_t i = 0; i < {{  Y.volume }}; ++i) {
+        // Compute corresponding index in input 0 and input 1
+
+        {{ Y.name }}[i] = sqrt({{ A.name }}[i]) ;
+    }
+}
+{% endfilter %}

@@ -1,0 +1,10 @@
+{% filter indent(width=4, first=False) %}
+/* {{ name }} - Cast */
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) ((uint8_t*)mem + {{ mem_info_offset[0] }});
+{
+    const {{ A.ctype }}* {{ A.name }}_cast_src = (const {{ A.ctype }}*)({{ A.name }});
+    for (size_t i = 0; i < {{ A.volume }}; ++i) {
+        {{ Y.name }}[i] = ({{ Y.ctype }}){{ A.name }}_cast_src[i];
+    }
+}
+{% endfilter %}

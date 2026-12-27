@@ -1,0 +1,41 @@
+{% macro broadcast_batch_len(dims, ub=1) -%}
+    {%- if dims|length <= ub -%}
+        1
+    {%- else -%}
+        {{ dims[:-ub]|join("*") }}
+    {%- endif -%}
+{%- endmacro %}
+
+{# TODO Assert dims|len == broadcast_dims|len #}
+{# TODO Assert for all dims, bdims > dims and bdims[i] is a multiple of dims[i] #}
+{% macro broadcast_index(iname, dims, broadcast_dims, lb, ub) -%}
+    {% if broadcast_dims == dims %}
+        {{ iname }} = i;
+    {% elif dims|max == 1%}
+        {{ iname }} = 0;
+    {% else %}
+    {
+        {{ iname }} = 0;
+        {%- if broadcast_dims|length > 0 %}
+            size_t r = i;
+            size_t a = 1;
+        {% endif %}
+        {#- Iterate over output dimensions to generate code computing input value indexes from output value index -#}
+        {% for d in broadcast_dims[lb:ub]|reverse %}
+            {#- Compute number of elements in input at current output shape index, padding on the left with 1 -#}
+            {%- set dim_index = loop.revindex0 - (broadcast_dims|length - dims|length) %}
+            {%- set dim_value = dims[dim_index] if dim_index >= 0 else 1 %}
+            // Compute input indices offset in dimension {{ loop.revindex0 }} ({{ d }} elements in output, {{ dim_value }} in input)
+            {% if d > 1 %}
+                {{ iname }} += ((r % {{ d }}) % {{ dim_value }}) * a;
+            {% endif %}
+            {%- if not loop.last %}
+                // Accumulate offset over traversed dimensions
+                a *= {{ dim_value }};
+                // Compute index over remaining dimensions
+                r = r / {{ d }};
+            {% endif -%}
+        {%- endfor %}
+    }
+    {% endif %}
+{% endmacro %}

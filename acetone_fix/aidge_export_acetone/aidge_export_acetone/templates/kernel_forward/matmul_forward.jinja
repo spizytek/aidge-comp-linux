@@ -1,0 +1,43 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    {%  set y_dims = "[" + Y.shape[0:-2]|join("*") + "][" + Y.shape[-2]|string + "][" + Y.shape[-1]|string + "]" -%}
+    {%- set a_dims = "[" + A.shape[0:-2]|join("*") + "][" + A.shape[-2]|string + "][" + A.shape[-1]|string + "]" -%}
+    {%- set b_dims = "[" + B.shape[0:-2]|join("*") + "][" + B.shape[-2]|string + "][" + B.shape[-1]|string + "]" -%}
+
+    {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }}) (mem + {{ mem_info_offset[0]}});
+    {{ A.ctype }} (*{{ A }}){{ a_dims }} = ({{ A.ctype }}(*){{ a_dims }}) ({{ A.name }});
+    {{ B.ctype }} (*{{ B }}){{ b_dims }} = ({{ B.ctype }}(*){{ b_dims }}) ({{ B.name }});
+    // Matrix multiplication with
+    // - Input {{ A }}[{{ A.shape|join(",") }}] (from [{{ in_dims[0]|join(",") }}])
+    // - Input {{ B }}[{{ B.shape|join(",") }}] (from [{{ in_dims[1]|join(",") }} ])
+    // - Output {{ Y }}[{{ Y.shape|join(",") }}] (from [{{ out_dims[0]|join(",") }}])
+
+    // Output element accumulator
+    {{ Y.ctype }} {{ name }}_matmul;
+    // Iterate over non-compute dimensions
+    for (size_t i = 0; i < {{ Y.shape[0:-2]|join("*") }}; ++i)
+    {
+        size_t ia;
+        {{ dims.broadcast_index("ia", A.shape, Y.shape, 0, -2) }}
+        size_t ib;
+        {{ dims.broadcast_index("ib", B.shape, Y.shape, 0, -2) }}
+        // Compute matrix multiplication
+        for (size_t m = 0; m < {{ Y.shape[-2] }}; ++m)
+        {
+            for (size_t n = 0; n < {{ Y.shape[-1] }}; ++n)
+            {
+                {{ name }}_matmul = 0;
+                for (size_t p = 0; p < {{ A.shape[-1] }}; ++p)
+                {
+                    {{ name }}_matmul += (*{{ A }})[ia][m][p] * (*{{ B }})[ib][p][n];
+                }
+                (*{{ Y }})[i][m][n] = {{ name }}_matmul;
+            }
+        }
+    }
+
+}
+{% endfilter %}

@@ -1,0 +1,36 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+// ReduceMean: {{ A.shape|join("x") }} -> {{ Y.shape|join("x") }}
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0] }});
+{
+    const {{ A.ctype }}* {{ A.name }}_ptr = (const {{ A.ctype }}*) {{ A.name }};
+    {% set vol_in = A.volume if A.volume > 0 else 1 %}
+    {% set vol_out = Y.volume if Y.volume > 0 else 1 %}
+    
+    // Nombre d'éléments compressés dans chaque case de sortie
+    const float scale = (float)({{ vol_in }} / {{ vol_out }});
+
+    for (size_t j = 0; j < {{ vol_out }}; ++j) {
+        {{ Y.name }}[j] = ({{ Y.ctype }})0;
+    }
+
+    {% if vol_out == 1 %}
+    // Global Mean
+    float acc = 0.0f;
+    for (size_t i = 0; i < {{ vol_in }}; ++i) {
+        acc += (float){{ A.name }}_ptr[i];
+    }
+    {{ Y.name }}[0] = ({{ Y.ctype }})(acc / scale);
+    {% else %}
+    // Partial Mean (Naive)
+    for (size_t i = 0; i < {{ vol_in }}; ++i) {
+        {{ Y.name }}[i / ({{ vol_in }} / {{ vol_out }})] += ({{ Y.ctype }}){{ A.name }}_ptr[i];
+    }
+    for (size_t j = 0; j < {{ vol_out }}; ++j) {
+        {{ Y.name }}[j] /= ({{ Y.ctype }})scale;
+    }
+    {% endif %}
+}
+{% endfilter %}

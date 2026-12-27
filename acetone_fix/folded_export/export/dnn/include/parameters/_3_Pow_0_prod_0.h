@@ -1,0 +1,6 @@
+#include <stdint.h>
+
+static const float _3_Pow_0_prod_0_output_0[1] __attribute__((section(".nn_data"))) =
+{
+    /* [0] 2.0 */ 0x1.000000p+1
+};

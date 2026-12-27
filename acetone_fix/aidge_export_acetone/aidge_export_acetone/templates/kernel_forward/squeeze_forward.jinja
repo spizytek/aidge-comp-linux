@@ -1,0 +1,17 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+// Squeeze: Copying data from {{ A.name }} to {{ Y.name }}
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0] }});
+{
+    const {{ A.ctype }}* {{ A.name }}_ptr = (const {{ A.ctype }}*) {{ A.name }};
+    
+    {# Si le volume est 0 (scalaire), on force à 1 pour copier l'unique valeur #}
+    {% set vol = Y.volume if Y.volume > 0 else 1 %}
+    
+    for (size_t i = 0; i < {{ vol }}; ++i) {
+        {{ Y.name }}[i] = ({{ Y.ctype }}){{ A.name }}_ptr[i];
+    }
+}
+{% endfilter %}

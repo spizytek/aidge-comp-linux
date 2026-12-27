@@ -1,0 +1,70 @@
+{% import "dims.jinja" as dims %}
+{%- filter indent(width=4, first=False) %}
+// {{ name }}
+{{ Y.ctype }} *{{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    {% set y_dims = "[" + Y.shape|join("][") + "]" -%}
+    {%- set x_dims = "[" + X.shape|join("][") + "]" -%}
+    {%- set w_dims = "[" + W.shape|join("][") + "]" -%}
+    {% if B is not none %}
+    {%- set b_dims = "[" + B.shape|join("][") + "]" -%}
+    {% endif %}
+
+    {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }}) (mem + {{ mem_info_offset[0]}});
+    {{ X.ctype }} (*{{ X }}){{ x_dims }} = ({{ X.ctype }}(*){{ x_dims }}) ({{ X.name }});
+    {{ W.ctype }} (*{{ W }}){{ w_dims }} = ({{ W.ctype }}(*){{ w_dims }}) ({{ W.name }});
+    {% if B is not none -%}
+    {{ B.ctype }} (*{{ B }}){{ b_dims }} = ({{ B.ctype }}(*){{ b_dims }}) ({{ B.name }});
+    {%- endif %}
+
+    // Conv2D (inputs: {{ nb_in }}, outputs {{ nb_out }}) with
+    // - Input {{ X }}[{{ X.shape|join(",") }}]
+    // - Input (weights) {{ W }}[{{ W.shape|join(",") }}]
+    {% if B is not none -%}
+    // - Input (bias) {{ B }}[{{ B.shape|join(",") }}]
+    {%- endif %}
+    // - Output {{ Y }}[{{ Y.shape|join(",") }}]
+    // - Stride {{ stride_dims }}
+    // - Dilation {{ dilation_dims }}
+    for (size_t b = 0; b < {{ X.shape[0] }}; ++b) {
+        for (size_t c = 0; c < {{ Y.shape[1] }}; ++c) {
+            for (size_t m = 0; m < {{ Y.shape[-2] }}; ++m) {
+                for (size_t n = 0; n < {{ Y.shape[-1] }}; ++n) {
+                    {% if B is none %}
+                    {{ Y.ctype }} sum = 0;
+                    {% else %}
+                    {{ Y.ctype }} sum = (*{{ B }})[c];
+                    {% endif %}
+                    for (size_t i = 0; i < {{ X.shape[1] }}; ++i) {
+                        for (size_t h = 0; h < {{ kernel_dims[0] }}; ++h) {
+                            for (size_t w = 0; w < {{ kernel_dims[1] }}; ++w) {
+                                {#- FIXME size_t does not allow negative values that my appear with padding #}
+                                size_t ii = m*{{ stride_dims[0] }} + h*{{ dilation_dims[0] }}; {# - {{ padding[0] }}; {# TODO Padding top? #}
+                                size_t jj = n*{{ stride_dims[1] }} + w*{{ dilation_dims[1] }}; {# - {{ padding[1] }}; {# TODO Padding left? #}
+                                {#- FIXME Identify channel order or fix to generate indexes #}
+                                {#- FIXME Do not generate conditions if either padding dimension is null #}
+                                if (ii < {{ padding_dims[0] }} || jj < {{ padding_dims[1] }}) {
+                                    // Check border on top/left of input
+                                    const {{ Y.ctype }} input = {{ padding_value }};
+                                    const {{ Y.ctype }} weight = (*{{ W }})[c][i][h][w];
+                                    sum += input * weight;
+                                } else if (ii - {{ padding_dims[0] }} < {{ X.shape[-2] }} && jj - {{ padding_dims[1] }} < {{ X.shape[-1] }}) {
+                                    const {{ Y.ctype }} input = (*{{ X }})[b][i][ii - {{ padding_dims[0] }}][jj - {{ padding_dims[1] }}];
+                                    const {{ Y.ctype }} weight = (*{{ W }})[c][i][h][w];
+                                    sum += input * weight;
+                                } else if ((ii < {{ padding_dims[0] }} + {{ X.shape[-2] }} + {{ padding_dims[2]}}) && (jj < {{ padding_dims[1] }} + {{ X.shape[-1] }} + {{ padding_dims[3] }})) {
+                                    // Check border on bottom/right of input
+                                    const {{ Y.ctype }} input = {{ padding_value }};
+                                    const {{ Y.ctype }} weight = (*{{ W }})[c][i][h][w];
+                                    sum += input * weight;
+                                }
+                            }
+                        }
+                    }
+                    (*{{ Y }})[b][c][m][n] = sum;
+                }
+            }
+        }
+    }
+}
+{% endfilter %}

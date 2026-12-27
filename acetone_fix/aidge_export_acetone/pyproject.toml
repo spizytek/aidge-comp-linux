@@ -1,0 +1,84 @@
+[project]
+name = "aidge_export_acetone"
+description="Aidge ACETONE-based C generic export"
+dependencies = [
+    "numpy>=1.20",
+    "Jinja2>=3.1.3",
+    # "aidge-core==0.10.0-post3",
+    "aidge-core>=0.10.0",
+    # "aidge_core @ git+https://gitlab.eclipse.org/eclipse/aidge/aidge_core.git@dev#37b916167a763c87d4ef4c74914d44f605fa8b1d", # PEP 440 Direct reference
+    "acetone_nnet @ git+https://github.com/onera/acetone.git@aidge-integration", # PEP 440 Direct reference
+]
+
+requires-python = ">= 3.12"
+readme = "README.md"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: C",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development"
+]
+dynamic = ["version"] # defined by pbr
+
+[project.urls]
+Homepage = "https://www.deepgreen.ai/en/platform"
+Documentation = "https://eclipse-aidge.readthedocs.io/en/latest/"
+Repository = "http://gitlab-dtis.onera/blesage/aidge_export_acetone"
+Issues = "http://gitlab-dtis.onera/blesage/aidge_export_acetone/issues"
+Changelog = "http://gitlab-dtis.onera/blesage/aidge_export_acetone/releases"
+
+[project.optional-dependencies]
+test = [
+    "pytest",
+    "aidge-backend-cpu==0.10.0-post3",
+    "aidge-export-cpp==0.10.0-post3",
+    "aidge-onnx==0.10.0-post3",
+    "hypothesis",
+    "aidge-benchmark==0.10.0-post3",
+]
+test-models = [
+    "ultralytics",
+]
+dev = [
+    "ruff",
+    "mypy",
+    "black",
+]
+
+[build-system]
+requires = [
+    "setuptools>=64",
+    "pbr",
+]
+build-backend = "setuptools.build_meta"
+
+#####################################################
+# SETUPTOOLS
+[tool.setuptools]
+[tool.setuptools.packages.find]
+where = ["."]  # list of folders that contain the packages (["."] by default)
+include = ["aidge_export_acetone*"]  # package names should match these glob patterns (["*"] by default)
+namespaces = false # to disable scanning PEP 420 namespaces (true by default)
+[tool.setuptools.package-data]
+"aidge_export_acetone" = [
+    "**/*.jinja",
+    "**/*.h",
+    "**/*.c",
+]
+"aidge_export_acetone.static" = [
+    "**/*"
+]
+[tool.setuptools.exclude-package-data]
+aidge_export_acetone = ["unit_tests*"] # exclude unit_tests which may be included as data
+

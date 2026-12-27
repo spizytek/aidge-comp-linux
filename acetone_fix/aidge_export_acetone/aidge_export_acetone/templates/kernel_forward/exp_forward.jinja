@@ -1,0 +1,12 @@
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Element-wise exponential
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    for (size_t i = 0; i < {{ Y.volume }}; ++i)
+    {
+        {{ Y.name }}[i] = exp({{ A.name }}[i]);
+    }
+}
+{% endfilter %}

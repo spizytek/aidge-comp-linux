@@ -1,0 +1,15 @@
+{% filter indent(width=4, first=False) %}
+//  DEBUG: Display output tensor
+{
+    FILE* ftensor = fopen("{{ index }}-{{ node }}-{{ Y.name }}.txt", "w");
+    {% set y_dims = "[" + Y.shape|join("][") + "]" -%}
+    // {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }}) ({{ Y.name }});
+    for (size_t i = 0; i < {{ Y.volume }}; ++i)
+    {
+        // TODO Compute index per dimension
+        // TODO Print indices
+        fprintf(ftensor, "[%ld] = {{ format }}\n", i, {{ Y.name }}[i]);
+    }
+    fclose(ftensor);
+}
+{% endfilter %}

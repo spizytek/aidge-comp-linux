@@ -1,0 +1,16 @@
+{% filter indent(width=4, first=False) %}
+/* {{ name }} - Quantizer (float32 -> {{ Y.ctype }}) */
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) ((uint8_t*)mem + {{ mem_info_offset[0] }});
+{
+    const float scale = {{ quant_scale }}f;
+    const float zero_point = {{ zero_point }}f;
+    const float clip_min = {{ clip_min }}f;
+    const float clip_max = {{ clip_max }}f;
+    for (size_t i = 0; i < {{ A.volume }}; ++i) {
+        float q = nearbyintf({{ A.name }}[i] * scale) + zero_point;
+        if (q < clip_min) q = clip_min;
+        if (q > clip_max) q = clip_max;
+        {{ Y.name }}[i] = ({{ Y.ctype }})q;
+    }
+}
+{% endfilter %}

@@ -1,0 +1,26 @@
+#ifndef LIBDNN_H
+#define LIBDNN_H
+
+#ifdef _WIN32
+    #define EXPORT __declspec(dllexport)
+#else
+    #define EXPORT
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+EXPORT void forward(
+    {%- for i in range(inputs_name | length) -%}
+    const {{ inputs_dtype[i] }}* {{ inputs_name[i] }},
+    {%- endfor -%}
+    {%- for o in range(outputs_name | length) -%}
+    {{ outputs_dtype[o] }}** {{ outputs_name[o] }}{% if not loop.last %}, {% endif %}
+    {%- endfor -%});
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // LIBDNN_H

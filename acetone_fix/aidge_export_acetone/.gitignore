@@ -1,0 +1,35 @@
+# C Build
+build*/
+install*/
+
+# IDE
+.vscode
+.idea
+
+# Python
+*.so
+__pycache__
+*.pyc
+*.pyi
+*.egg-info
+dist*/
+aidge_export_acetone/_version.py
+wheelhouse/*
+.hypothesis/
+/.venv/
+
+# Mermaid
+*.mmd
+
+# Doxygen
+xml*/
+
+# ONNX
+*.onnx
+
+# Exporter
+export_acetone/
+aidge_cpp_results/
+
+# Test cache
+/aidge_export_acetone/tests/fixtures/lard/

@@ -1,0 +1,2 @@
+recursive-include aidge_export_acetone/static *
+recursive-include aidge_export_acetone/templates *

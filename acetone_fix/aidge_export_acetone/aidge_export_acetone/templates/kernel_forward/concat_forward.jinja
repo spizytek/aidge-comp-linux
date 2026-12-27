@@ -1,0 +1,37 @@
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Concat 
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    {% set y_dims = "[" + Y.shape|join("][") + "]" -%}
+    {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }}) ({{ Y.name }});
+
+    {% for out in A %}
+        {% set a_dims = "[" + out.shape|join("][") + "]" -%}
+        {{ out.ctype }} (*{{ out }}){{ a_dims }} = ({{ out.ctype }}(*){{ a_dims }}) ({{ out.name }});
+    {% endfor %}
+
+    for (size_t i = 0; i < {{ Y.shape[0] }}; ++i)
+    {
+        for (size_t j = 0; j < {{ Y.shape[1] }}; ++j)
+        {
+            for (size_t k = 0; k < {{ Y.shape[2] }}; ++k)
+            {
+                switch(j)
+                {
+                {%- for out in A %}
+                    {% for i in range(concat_ranges[loop.index0][0], concat_ranges[loop.index0][1]) %}
+                    case {{ i }}:
+                    {% endfor %}
+                        (*{{ Y }})[i][j][k] = (*{{ out }})[i][j - {{ concat_ranges[loop.index0][0] }}][k];
+                        break;
+                {% endfor -%}
+                }
+            }
+        }
+    }
+
+
+}
+{% endfilter %}

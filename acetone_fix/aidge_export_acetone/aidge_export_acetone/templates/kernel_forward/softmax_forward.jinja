@@ -1,0 +1,37 @@
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Softmax activation
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    {% set y_dims = "[" + Y.shape|join("][") + "]" -%}
+    {%- set a_dims = "[" + A.shape|join("][") + "]" -%}
+
+    {{ Y.ctype }} (*{{ Y }}){{ y_dims }} = ({{ Y.ctype }}(*){{ y_dims }}) (mem + {{ mem_info_offset[0]}});
+    {{ A.ctype }} (*{{ A }}){{ a_dims }} = ({{ A.ctype }}(*){{ a_dims }}) ({{ A.name }});
+    for (size_t i = 0; i < {{ Y.shape[0] }}; ++i)
+    {
+        for (size_t j = 0; j < {{ Y.shape[2] }}; ++j)
+        {
+            // Compute max over axis
+            {{ Y.ctype }} max = (*{{ A }})[i][0][j];
+            for (size_t k = 0; k < {{ Y.shape[1] }}; ++k) 
+            {
+                max = ((*{{ A }})[i][k][j] > max)? (*{{ A }})[i][k][j] : max;
+            }
+            // Compute sum of exponentials over axis
+            {{ Y.ctype }} sum = 0;
+            for (size_t k = 0; k < {{ Y.shape[1] }}; ++k) 
+            {
+                sum += exp((*{{ A }})[i][k][j] - max);
+            }
+            // Compute softmax
+            for (size_t k = 0; k < {{ Y.shape[1] }}; ++k) 
+            {
+                (*{{ Y }})[i][k][j] = exp((*{{ A }})[i][k][j] - max) / sum;
+            }
+        }
+    }
+
+}
+{% endfilter %}

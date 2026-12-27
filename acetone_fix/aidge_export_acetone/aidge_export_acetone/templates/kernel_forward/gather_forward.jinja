@@ -1,0 +1,49 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+// Gather: gathers slices from {{ A.name }} along axis {{ axis }} according to {{ I.name }}
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    // - Input Data {{ A.name }}[{{ A.shape|join(",") }}]
+    // - Indices {{ I.name }}[{{ I.shape|join(",") }}]
+    // - Output {{ Y.name }}[{{ Y.shape|join(",") }}]
+    // - Axis: {{ axis }}
+
+    {% set axis_int = axis | int %}
+    size_t dim_before = 1;
+    {% for i in range(0, axis_int) %}
+    dim_before *= {{ A.shape[i] }};
+    {% endfor %}
+
+    size_t dim_at = {{ A.shape[axis_int] }};
+
+    size_t dim_after = 1;
+    {% for i in range(axis_int + 1, A.shape|length) %}
+    dim_after *= {{ A.shape[i] }};
+    {% endfor %}
+
+    size_t indices_vol = {{ I.volume }};
+
+    for (size_t b = 0; b < dim_before; ++b) {
+        for (size_t i = 0; i < indices_vol; ++i) {
+            // Index à récupérer dans l'axe cible
+            int64_t gather_idx = (int64_t){{ I.name }}[i];
+            
+            // Gestion des indices négatifs si nécessaire
+            if (gather_idx < 0) gather_idx += dim_at;
+
+            for (size_t a = 0; a < dim_after; ++a) {
+                // Calcul de l'index de destination dans Y
+                // Y est structuré comme [dim_before, indices_vol, dim_after]
+                size_t out_idx = (b * indices_vol * dim_after) + (i * dim_after) + a;
+                
+                // Calcul de l'index source dans A
+                size_t src_idx = (b * dim_at * dim_after) + (gather_idx * dim_after) + a;
+
+                {{ Y.name }}[out_idx] = {{ A.name }}[src_idx];
+            }
+        }
+    }
+}
+{% endfilter %}

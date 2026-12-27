@@ -1,0 +1,11 @@
+{% filter indent(width=4, first=False) %}
+/* {{ name }} - Dequantizer ({{ A.ctype }} -> float32) */
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) ((uint8_t*)mem + {{ mem_info_offset[0] }});
+{
+    const float scale = {{ dequant_scale }}f;
+    const float zero_point = {{ zero_point }}f;
+    for (size_t i = 0; i < {{ A.volume }}; ++i) {
+        {{ Y.name }}[i] = ((float){{ A.name }}[i] - zero_point) * scale;
+    }
+}
+{% endfilter %}

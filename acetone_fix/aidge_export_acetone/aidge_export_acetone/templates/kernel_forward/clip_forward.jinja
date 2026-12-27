@@ -1,0 +1,26 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+// Element-wise clip of input {{ A.name }} between tensors {{ B_min.name }} and {{ B_max.name }}, with broadcasting.
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    // Element-wise clip with
+    // - Input {{ A.name }}[{{ A.shape|join(",") }}] (broadcast from [{{ in_dims[0]|join(",") }}]) (var: {{ A.name }}[{{ A.volume }}])
+    // - Min {{ B_min.name }}[{{ B_min.shape|join(",") }}] (broadcast from [{{ in_dims[1]|join(",") }}]) (var: {{ B_min.name }}[{{ B_min.volume }}])
+    // - Max {{ B_max.name }}[{{ B_max.shape|join(",") }}] (broadcast from [{{ in_dims[2]|join(",") }}]) (var: {{ B_max.name }}[{{ B_max.volume }}])
+    // - Output {{ Y.name }}[{{ Y.shape|join(",") }}] (var: {{ Y.name }}[{{ out_size[0] }}])
+    for (size_t i = 0; i < {{ Y.volume }}; ++i) {
+        size_t ia = 0;
+        {{ dims.broadcast_index("ia", A.shape, Y.shape, 0, Y.shape|length) }}
+        size_t ib_min = 0;
+        {{ dims.broadcast_index("ib_min", B_min.shape, Y.shape, 0, Y.shape|length) }}
+        size_t ib_max = 0;
+        {{ dims.broadcast_index("ib_max", B_max.shape, Y.shape, 0, Y.shape|length) }}
+
+        // x = max(min_val, min(max_val, input))
+        {{ Y.name }}[i] = ({{ A.name }}[ia] < {{ B_min.name }}[ib_min]) ? {{ B_min.name }}[ib_min] : 
+                         (({{ A.name }}[ia] > {{ B_max.name }}[ib_max]) ? {{ B_max.name }}[ib_max] : {{ A.name }}[ia]);
+    }
+}
+{% endfilter %}

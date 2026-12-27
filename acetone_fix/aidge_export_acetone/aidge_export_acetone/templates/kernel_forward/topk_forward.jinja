@@ -1,0 +1,78 @@
+{% filter indent(width=4, first=False) %}
+/* {{ name }} - TopK Operator (K={{ k }}, Axis={{ axis }}) 
+ * This kernel performs a Top-K reduction along a specific axis.
+ * Y[0]: Values (Top K values found)
+ * Y[1]: Indices (Original indices of those values along the reduction axis)
+ */
+
+{# 
+  Pre-compute tensor geometry:
+  - axis_idx: Absolute index of the reduction axis.
+  - P: Product of dimensions BEFORE the reduction axis (outer loops).
+  - V: Size of the reduction axis itself.
+  - Q: Product of dimensions AFTER the reduction axis (inner loops).
+  Namespace is used to ensure variable persistence outside Jinja loops.
+#}
+{% set axis_idx = axis if axis >= 0 else A.shape|length + axis %}
+{% set ns = namespace(P=1, Q=1) %}
+{% for i in range(0, axis_idx) %}{% set ns.P = ns.P * A.shape[i] %}{% endfor %}
+{% set V = A.shape[axis_idx] %}
+{% for i in range(axis_idx + 1, A.shape|length) %}{% set ns.Q = ns.Q * A.shape[i] %}{% endfor %}
+
+/* Map output buffers from the global memory pool using byte-accurate offsets */
+{{ Y[0].ctype }}* {{ Y[0].name }} = ({{ Y[0].ctype }}*) ((uint8_t*)mem + {{ mem_info_offset[0] }});
+{{ Y[1].ctype }}* {{ Y[1].name }} = ({{ Y[1].ctype }}*) ((uint8_t*)mem + {{ mem_info_offset[1] }});
+
+{
+    const uint32_t K_val = {{ k }};
+    const uint32_t P = {{ ns.P }};
+    const uint32_t V = {{ V }};
+    const uint32_t Q = {{ ns.Q }};
+
+    /* Loop through outer dimensions (P) and inner dimensions (Q) 
+       to isolate each vector of size V to be reduced. */
+    for (uint32_t p = 0; p < P; ++p) {
+        for (uint32_t q = 0; q < Q; ++q) {
+            
+            /* 1. Initialization: Reset the K output slots for the current (p, q) coordinate.
+                  Values are set to -FLT_MAX to ensure any input is initially larger. */
+            for (uint32_t ki = 0; ki < K_val; ++ki) {
+                uint32_t out_idx = (p * K_val + ki) * Q + q;
+                {{ Y[0].name }}[out_idx] = -3.402823e+38F; 
+                {{ Y[1].name }}[out_idx] = 0;
+            }
+
+            /* 2. Reduction: Iterate over the reduction axis V. */
+            for (uint32_t v = 0; v < V; ++v) {
+                /* Calculate input index using the standard multi-dimensional stride formula */
+                uint32_t in_idx = (p * V + v) * Q + q;
+                float val = (float){{ A.name }}[in_idx];
+
+                /* 3. Sorted Insertion: Check if the current value belongs in the Top-K.
+                      We compare the current value with existing values in the Top-K buffer (j). */
+                for (uint32_t j = 0; j < K_val; ++j) {
+                    uint32_t current_k_idx = (p * K_val + j) * Q + q;
+
+                    if (val > (float){{ Y[0].name }}[current_k_idx]) {
+                        /* Shift logic: To insert 'val' at position 'j', we must shift 
+                           existing values from [j, K-2] down to [j+1, K-1]. */
+                        for (uint32_t l = K_val - 1; l > j; --l) {
+                            uint32_t target = (p * K_val + l) * Q + q;
+                            uint32_t source = (p * K_val + l - 1) * Q + q;
+                            {{ Y[0].name }}[target] = {{ Y[0].name }}[source];
+                            {{ Y[1].name }}[target] = {{ Y[1].name }}[source];
+                        }
+                        
+                        /* Insert the new value and its local index 'v' into the discovered slot */
+                        {{ Y[0].name }}[current_k_idx] = ({{ Y[0].ctype }})val;
+                        {{ Y[1].name }}[current_k_idx] = ({{ Y[1].ctype }})v;
+                        
+                        /* Exit the insertion loop as the value has been placed */
+                        break; 
+                    }
+                }
+            }
+        }
+    }
+}
+{% endfilter %}

@@ -1,0 +1,24 @@
+{% import "dims.jinja" as dims %}
+{% filter indent(width=4, first=False) %}
+// {{ name }}
+
+//  Element-wise Where: select from two inputs based on a condition tensor, with broadcasting.
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+{
+    // Element-wise selection with
+    // - Condition {{ C.name }}[{{ C.shape|join(",") }}] (broadcast from [{{ in_dims[0]|join(",") }}]) (var: {{ C.name }}[{{ C.volume }}])
+    // - Input {{ A.name }}[{{ A.shape|join(",") }}] (broadcast from [{{ in_dims[1]|join(",") }}]) (var: {{ A.name }}[{{ A.volume }}])
+    // - Input {{ B.name }}[{{ B.shape|join(",") }}] (broadcast from [{{ in_dims[2]|join(",") }}]) (var: {{ B.name }}[{{ B.volume }}])
+    // - Output {{ Y.name }}[{{ Y.shape|join(",") }}] (var: {{ Y.name }}[{{ out_size[0] }}])
+    for (size_t i = 0; i < {{ Y.volume }}; ++i) {
+        size_t ic = 0;
+        {{ dims.broadcast_index("ic", C.shape, Y.shape, 0, Y.shape|length) }}
+        size_t ia = 0;
+        {{ dims.broadcast_index("ia", A.shape, Y.shape, 0, Y.shape|length) }}
+        size_t ib = 0;
+        {{ dims.broadcast_index("ib", B.shape, Y.shape, 0, Y.shape|length) }}
+
+        {{ Y.name }}[i] = {{ C.name }}[ic] ? {{ A.name }}[ia] : {{ B.name }}[ib];
+    }
+}
+{% endfilter %}

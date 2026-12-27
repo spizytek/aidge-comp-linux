@@ -1,0 +1,15 @@
+{% filter indent(width=4, first=False) %}
+// {{ name }} - LeakyReLU activation (alpha: {{ alpha }})
+
+//  Element-wise Leaky RELU activation
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
+
+{
+    const float alpha = {{ alpha }}f;
+    for (unsigned int i = 0; i < {{ Y.volume }}; ++i)
+    {
+        float val = (float){{ A.name }}[i];
+        {{ Y.name }}[i] = (val > 0.0f) ? ({{ Y.ctype }})val : ({{ Y.ctype }})(alpha * val);
+    }
+}
+{% endfilter %}
